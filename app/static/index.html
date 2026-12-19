@@ -5,48 +5,50 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>סרטון סיפור מתמונות</title>
 <style>
-  :root { --ink:#1c1c1a; --muted:#5c5c57; --line:#d9d6cc; --accent:#0f5c63; --bg:#f7f6f2; }
+  :root { color-scheme: light dark; --ink:#1c1c1a; --muted:#5c5c57; --line:#d9d6cc; --accent:#0f5c63; --bg:#f7f6f2;
+          --card:#ffffff; --err:#a32d2d; --warn:#854f0b; }
+  @media (prefers-color-scheme: dark) {
+    :root { --ink:#ecebe6; --muted:#a6a59e; --line:#3a3a36; --accent:#5fb3bb; --bg:#151513;
+            --card:#1f1f1c; --err:#f09595; --warn:#efb562; }
+  }
   * { box-sizing: border-box; }
   [hidden] { display: none !important; }
   body { margin:0; background:var(--bg); color:var(--ink); font-family: system-ui, "Segoe UI", Arial, sans-serif; }
   main { max-width: 640px; margin: 0 auto; padding: 32px 20px 64px; display:flex; flex-direction:column; gap:20px; }
   h1 { margin:0; font-size: 30px; }
   p.lead { margin:0; color:var(--muted); line-height:1.5; }
-  .card { background:#fff; border:1px solid var(--line); border-radius:12px; padding:20px; display:flex; flex-direction:column; gap:14px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:20px; display:flex; flex-direction:column; gap:14px; }
   label { font-weight:600; font-size:15px; }
-  textarea { width:100%; padding:12px; border:1px solid var(--line); border-radius:8px; font-size:16px; font-family:inherit; resize:vertical; }
-  .chips { display:flex; flex-wrap:wrap; gap:8px; margin-top:-4px; }
-  .chip { border:1px solid var(--line); background:#fff; color:var(--ink); border-radius:999px; padding:8px 14px; min-height:40px; font-size:14px; cursor:pointer; font-family:inherit; }
-  .chip:hover, .chip:focus-visible { border-color:var(--accent); color:var(--accent); }
+  textarea { width:100%; padding:12px; border:1px solid var(--line); border-radius:8px; font-size:16px; font-family:inherit; resize:vertical; background:var(--card); color:var(--ink); }
   .modes { border:1px solid var(--line); border-radius:8px; padding:10px 12px; display:flex; flex-direction:column; gap:6px; }
   .modes legend { font-weight:600; font-size:15px; padding:0 4px; }
   .consent { display:flex; gap:10px; align-items:flex-start; font-weight:400; font-size:14px; line-height:1.5; min-height:44px; }
   .consent input { width:22px; height:22px; margin-top:2px; flex:none; }
   #storyBox { display:flex; flex-direction:column; gap:14px; }
-  input[type=text], select { width:100%; padding:12px; border:1px solid var(--line); border-radius:8px; font-size:16px; background:#fff; }
+  input[type=text], select { width:100%; padding:12px; border:1px solid var(--line); border-radius:8px; font-size:16px; background:var(--card); color:var(--ink); }
   input[type=file]#music { font-size:15px; }
   .hint { margin:-8px 0 0; font-size:13px; color:var(--muted); }
   .drop { border:2px dashed var(--line); border-radius:10px; padding:24px; text-align:center; color:var(--muted); cursor:pointer; }
   .drop:focus-within, .drop:hover { border-color:var(--accent); color:var(--accent); }
   .grid { display:grid; grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); gap:8px; }
-  .thumb { position:relative; aspect-ratio: 3/4; border-radius:8px; overflow:hidden; border:1px solid var(--line); background:#eee; }
+  .thumb { position:relative; aspect-ratio: 3/4; border-radius:8px; overflow:hidden; border:1px solid var(--line); background:var(--line); }
   .thumb img { width:100%; height:100%; object-fit:cover; display:block; }
   .thumb .n { position:absolute; top:4px; right:4px; background:rgba(0,0,0,.65); color:#fff; font-size:12px; padding:1px 6px; border-radius:99px; }
   .thumb .ctl { position:absolute; bottom:0; inset-inline:0; display:flex; justify-content:space-between; background:rgba(0,0,0,.55); }
   .thumb button { background:none; border:0; color:#fff; font-size:16px; min-width:44px; min-height:32px; cursor:pointer; }
-  .go { background:var(--accent); color:#fff; border:0; border-radius:10px; padding:14px; font-size:17px; font-weight:700; cursor:pointer; min-height:48px; }
+  .go { background:var(--accent); color:var(--bg); border:0; border-radius:10px; padding:14px; font-size:17px; font-weight:700; cursor:pointer; min-height:48px; }
   .go:disabled { opacity:.5; cursor:default; }
   .status { color:var(--muted); min-height:1.4em; }
-  .err { color:#a32d2d; }
+  .err { color:var(--err); }
   video { width:100%; border-radius:10px; background:#000; }
   .ver { margin:0; text-align:center; font-size:12px; color:var(--muted); direction:ltr; }
-  details.debug { background:#fff; border:1px dashed var(--line); border-radius:12px; padding:14px 16px; font-size:14px; }
+  details.debug { background:var(--card); border:1px dashed var(--line); border-radius:12px; padding:14px 16px; font-size:14px; }
   details.debug summary { cursor:pointer; font-weight:700; min-height:28px; }
   details.debug .sum { margin:10px 0; line-height:1.7; }
   details.debug .tbl { overflow-x:auto; }
   details.debug table { border-collapse:collapse; width:100%; font-size:12.5px; }
   details.debug th, details.debug td { border-bottom:1px solid var(--line); padding:5px 6px; text-align:start; white-space:nowrap; }
-  details.debug .warn { color:#854f0b; }
+  details.debug .warn { color:var(--warn); }
   details.debug td.ltr { direction:ltr; text-align:right; unicode-bidi:isolate; }
   a.dl { display:inline-block; text-align:center; padding:12px; border:1px solid var(--accent); color:var(--accent); border-radius:10px; text-decoration:none; font-weight:700; }
 </style>
@@ -61,17 +63,6 @@
   <div class="card">
     <label for="title">כותרת פתיחה (לא חובה)</label>
     <input id="title" type="text" maxlength="60" placeholder="למשל: יום הולדת 40 לדנה">
-    <div class="chips" role="group" aria-label="דוגמאות לכותרת">
-      <button type="button" class="chip">מסע שורשים</button>
-      <button type="button" class="chip">בעקבות סבא וסבתא</button>
-      <button type="button" class="chip">אמא ושני בנים</button>
-      <button type="button" class="chip">חוזרים למקום שבו הכל התחיל</button>
-      <button type="button" class="chip">יום הולדת 40 לדנה</button>
-      <button type="button" class="chip">בר המצווה של איתי</button>
-      <button type="button" class="chip">החתונה שלנו</button>
-      <button type="button" class="chip">לזכרו של סבא</button>
-    </div>
-    <p class="hint">לוחצים על דוגמה, ואז אפשר לערוך אותה או להוסיף עוד דוגמה אחריה.</p>
 
     <div id="storyBox" hidden>
       <label for="description">ספרו על הסרטון במשפט או שניים</label>
@@ -172,18 +163,6 @@ function move(i, step) {
   manualOrder = true;
   draw();
 }
-// Title examples: first tap fills the field, a later tap adds to it; then it's free to edit.
-document.querySelectorAll(".chip").forEach((chip) => {
-  chip.onclick = () => {
-    const field = $("title");
-    const current = field.value.trim();
-    const add = chip.textContent.trim();
-    const next = current ? `${current}, ${add}` : add;
-    field.value = next.slice(0, Number(field.maxLength) || 60);
-    field.focus();
-    field.setSelectionRange(field.value.length, field.value.length);
-  };
-});
 
 $("files").onchange = (e) => {
   const picked = [...e.target.files].sort((a, b) => a.lastModified - b.lastModified);
