@@ -6,7 +6,8 @@ the zoom for that shot. Any failure leaves that shot on its normal zoom.
 
 Config vars: FAL_KEY, then FAL_KEY_1 ... _9 as backups (off when none is set),
 FAL_MODEL (default MiniMax H3 Max Turbo), AI_ANIMATE_MAX (default 2),
-FAL_PRICE_PER_SEC to override the price table.
+FAL_PRICE_PER_SEC to override the price table, CONTINUOUS_MAX_PHOTOS (default 6)
+for the continuous mode while it's being tried out.
 """
 from __future__ import annotations
 
@@ -68,14 +69,25 @@ def _price(model_id: str) -> float | None:
         return PRICES.get(model_id)
 
 
-def _inputs(model_id: str, prompt: str, image: str) -> dict:
-    """Each model family names its fields a little differently."""
+def continuous_max() -> int:
+    try:
+        return max(2, min(int(os.environ.get("CONTINUOUS_MAX_PHOTOS", "6")), 30))
+    except ValueError:
+        return 6
+
+
+def _inputs(model_id: str, prompt: str, image: str, end: str | None = None) -> dict:
+    """Each model family names its fields a little differently. `end` = last frame (first-last frame mode)."""
     if model_id.startswith("minimax/"):
-        return {"prompt": prompt, "image_url": image, "duration": CLIP_SECONDS,
+        body = {"prompt": prompt, "image_url": image, "duration": CLIP_SECONDS,
                 "resolution": "768P", "prompt_expansion_mode": "balanced"}
-    if "kling-video" in model_id:
-        return {"prompt": prompt, "image_url": image, "duration": str(CLIP_SECONDS), "generate_audio": False}
-    return {"prompt": prompt, "image_url": image, "duration": CLIP_SECONDS}
+    elif "kling-video" in model_id:
+        body = {"prompt": prompt, "image_url": image, "duration": str(CLIP_SECONDS), "generate_audio": False}
+    else:
+        body = {"prompt": prompt, "image_url": image, "duration": CLIP_SECONDS}
+    if end:
+        body["end_image_url"] = end
+    return body
 
 
 def _data_uri(still: Path) -> str:
@@ -107,11 +119,12 @@ def _submit(model_id: str, body: dict, report: dict) -> tuple[dict, str]:
     raise RuntimeError("no fal key accepted the request: " + ", ".join(failed) if failed else "no fal key")
 
 
-def _one(still: Path, prompt: str, out: Path, model_id: str) -> dict:
-    report: dict = {"prompt": prompt}
+def _one(still: Path, prompt: str, out: Path, model_id: str, end_still: Path | None = None) -> dict:
+    report: dict = {"prompt": prompt, "to_next": end_still is not None}
     started = time.time()
     try:
-        job, key = _submit(model_id, _inputs(model_id, prompt, _data_uri(still)), report)
+        end = _data_uri(end_still) if end_still else None
+        job, key = _submit(model_id, _inputs(model_id, prompt, _data_uri(still), end), report)
         auth = {"Authorization": f"Key {key}"}
         while True:
             if time.time() - started > GIVE_UP_AFTER:
@@ -137,15 +150,18 @@ def _one(still: Path, prompt: str, out: Path, model_id: str) -> dict:
     return report
 
 
-def animate(board: Storyboard, stills: dict[int, Path], work: Path) -> tuple[dict[int, Path], list[dict]]:
+def animate(board: Storyboard, stills: dict[int, Path], work: Path,
+            continuous: bool = False) -> tuple[dict[int, Path], list[dict]]:
     """Animate the marked shots in parallel. stills: shot position -> prepared 9:16 still.
+    continuous: each clip ends on the next shot's photo (first-last frame), so clips join seamlessly.
     Returns (shot position -> clip path for the ones that worked, a report per clip)."""
     model_id = model()
     wanted = [(i, shot) for i, shot in enumerate(board.shots) if shot.animate and i in stills]
     if not wanted:
         return {}, []
-    with ThreadPoolExecutor(max_workers=len(wanted)) as pool:
-        futures = {i: pool.submit(_one, stills[i], shot.prompt, work / f"clip_{i:03d}.mp4", model_id)
+    with ThreadPoolExecutor(max_workers=min(len(wanted), 8)) as pool:
+        futures = {i: pool.submit(_one, stills[i], shot.prompt, work / f"clip_{i:03d}.mp4", model_id,
+                                  stills.get(i + 1) if continuous else None)
                    for i, shot in wanted}
     clips: dict[int, Path] = {}
     reports: list[dict] = []

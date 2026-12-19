@@ -18,6 +18,8 @@
   .chips { display:flex; flex-wrap:wrap; gap:8px; margin-top:-4px; }
   .chip { border:1px solid var(--line); background:#fff; color:var(--ink); border-radius:999px; padding:8px 14px; min-height:40px; font-size:14px; cursor:pointer; font-family:inherit; }
   .chip:hover, .chip:focus-visible { border-color:var(--accent); color:var(--accent); }
+  .modes { border:1px solid var(--line); border-radius:8px; padding:10px 12px; display:flex; flex-direction:column; gap:6px; }
+  .modes legend { font-weight:600; font-size:15px; padding:0 4px; }
   .consent { display:flex; gap:10px; align-items:flex-start; font-weight:400; font-size:14px; line-height:1.5; min-height:44px; }
   .consent input { width:22px; height:22px; margin-top:2px; flex:none; }
   #storyBox { display:flex; flex-direction:column; gap:14px; }
@@ -77,6 +79,15 @@
       <p class="hint">את התאריכים אנחנו לוקחים מהתמונות. כתבו מה שאין בהן: לאן, מי, ולמה.</p>
     </div>
 
+    <fieldset id="modeBox" class="modes" hidden>
+      <legend>סוג סרטון</legend>
+      <label class="consent"><input type="radio" name="mode" value="motion" checked>
+        <span><b>תנועה</b>: זום ומעברים על כל תמונה, ואפשר להנפיש 2 תמונות. מהיר.</span></label>
+      <label class="consent"><input type="radio" name="mode" value="continuous">
+        <span><b>רציף (ניסיון)</b>: כל תמונה חיה ועוברת לבאה בצילום אחד רציף, כמו בסרטוני גדילה.
+        עד <span id="contMax">6</span> תמונות, כמה דקות, כ-$0.20 לתמונה.</span></label>
+    </fieldset>
+
     <label id="consentBox" class="consent" hidden>
       <input id="consent" type="checkbox">
       <span>להנפיש 2 תמונות עם AI (לוקח עוד כמה דקות). אני מאשר/ת לשלוח את התמונות לשירות הנפשה חיצוני, fal.ai.</span>
@@ -125,6 +136,8 @@ fetch("/api/config").then((r) => r.json()).then((c) => {
   DEBUG = !!c.debug;
   $("storyBox").hidden = !c.ai;
   $("consentBox").hidden = !c.animate;
+  $("modeBox").hidden = !c.animate;
+  if (c.continuous_max) $("contMax").textContent = c.continuous_max;
   $("ver").textContent = c.debug
     ? `v${c.version} · ${c.note} · AI: ${c.ai ? c.ai_model + " (" + c.ai_keys.join(", ") + ")" : "off, no ANTHROPIC_API_KEY"}`
       + ` · animate: ${c.animate ? c.animate_model + " ×" + c.animate_max : "off"}`
@@ -192,6 +205,12 @@ $("go").onclick = async () => {
   form.append("mood", $("mood").value);
   form.append("order", manualOrder ? "manual" : "taken");
   form.append("description", $("description").value);
+  const mode = document.querySelector('input[name="mode"]:checked')?.value ?? "motion";
+  if (mode === "continuous") {
+    if (!$("consent").checked) { fail("סרטון רציף שולח את התמונות להנפשה: צריך לסמן את האישור"); return; }
+    if (items.length > (CONFIG.continuous_max ?? 6)) { fail(`סרטון רציף בשלב הניסיון: עד ${CONFIG.continuous_max ?? 6} תמונות`); return; }
+  }
+  form.append("mode", mode);
   if ($("consent").checked) form.append("consent", "yes");
   if ($("music").files[0]) form.append("music", $("music").files[0]);
   items.forEach((it) => form.append("photos", it.file));
@@ -235,7 +254,7 @@ function showDebug(d) {
   const order = s.upload_order_matches_dates === null ? "אין מספיק תאריכים לבדוק"
     : s.upload_order_matches_dates ? "כן" : "לא, הסדר שונה מסדר הצילום";
   const lines = [
-    `גרסה: ${L("v" + (CONFIG.version ?? "?"))} · Claude: ${CONFIG.ai ? "פעיל" : "כבוי"}`,
+    `גרסה: ${L("v" + (CONFIG.version ?? "?"))} · Claude: ${CONFIG.ai ? "פעיל" : "כבוי"} · מצב: ${d.mode === "continuous" ? "רציף" : "תנועה"}`,
     `תמונות: ${s.photos} · עם תאריך צילום: ${s.with_date} · עם מיקום: ${s.with_gps} · בלי EXIF בכלל: ${s.without_exif}`,
     `טווח צילום: ${L(s.first_taken)} עד ${L(s.last_taken)}`,
     `סדר ההעלאה תואם לתאריכים: ${order}`,
@@ -257,7 +276,7 @@ function showDebug(d) {
   }
   (d.animation ?? []).forEach((a) => {
     lines.push(a.ok
-      ? `הנפשה, תמונה ${a.photo + 1}: ${a.seconds} שניות · עלות ${L(a.cost_usd == null ? "?" : "$" + a.cost_usd)} · ${L(a.key ?? "")}`
+      ? `הנפשה${a.to_next ? " (אל התמונה הבאה)" : ""}, תמונה ${a.photo + 1}: ${a.seconds} שניות · עלות ${L(a.cost_usd == null ? "?" : "$" + a.cost_usd)} · ${L(a.key ?? "")}`
       : `הנפשה, תמונה ${a.photo + 1}: נכשלה, זום רגיל (${L(a.error ?? "")})`);
     lines.push(`  ${L(a.prompt)}`);
   });

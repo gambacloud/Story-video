@@ -34,6 +34,10 @@ Set `ANTHROPIC_API_KEY` as a Heroku config var. The page then shows a "tell us a
 
 Set `FAL_KEY` (backups `FAL_KEY_1` … `_9`). The page then shows a consent box; when ticked, Claude picks up to `AI_ANIMATE_MAX` photos (default 2) and writes a motion prompt for each, and fal turns them into 5-second clips that replace the zoom. `FAL_MODEL` picks the model (default `minimax/h3-max-turbo/image-to-video`; also `minimax/h3-max/image-to-video`, `fal-ai/kling-video/o3/pro/image-to-video`). `FAL_PRICE_PER_SEC` overrides the price used for the cost shown in the debug panel. If a clip fails, that photo keeps its zoom.
 
+## Continuous mode (trial)
+
+With animation on, the page offers "continuous": every photo becomes a clip that starts on it and ends on the next photo (first-last frame), and the clips are joined into one unbroken take, like a growth video. About $0.20 per photo with H3 Max Turbo. Limited to `CONTINUOUS_MAX_PHOTOS` (default 6) while it's being tried.
+
 ## Debug panel
 
 Set the Heroku config var `SHOW_DEBUG=true` (Settings › Reveal Config Vars) to show a collapsible "technical info" panel under each job: EXIF date, GPS and camera per photo, a summary, and render time. Remove the var to hide it. No redeploy needed: changing a config var restarts the dyno.

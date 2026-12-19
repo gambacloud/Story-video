@@ -243,3 +243,92 @@ def render(photos: list[Path], out: Path, storyboard: Storyboard, music: Path | 
     cmd += ["-c:v", "copy", "-movflags", "+faststart", str(out)]
     subprocess.run(cmd, check=True, timeout=300)
     return out
+
+
+def render_continuous(photos: list[Path], out: Path, storyboard: Storyboard, music: Path | None = None,
+                      progress: Callable[[str], None] = lambda _: None,
+                      make_clips: ClipMaker | None = None, clip_seconds: float = 5.0) -> Path:
+    """One unbroken take: each shot is an AI clip that starts on its photo and ends on the next one
+    (first-last frame), so pieces are simply joined, with no transitions of our own.
+    A clip that failed becomes a zoom on its photo that dissolves into the next photo, so the join still holds."""
+    work = out.parent / "frames"
+    work.mkdir(parents=True, exist_ok=True)
+    grade = GRADES.get(storyboard.mood, "")
+    shots = storyboard.shots
+    stills: dict[int, Path] = {}
+    layers: dict[int, Path] = {}
+    for i, shot in enumerate(shots):
+        progress(f"מכין תמונה {i + 1} מתוך {len(shots)}")
+        stills[i] = work / f"shot_{i:03d}.jpg"
+        prepare_photo(photos[shot.photo], stills[i])
+        if i == 0 and storyboard.title.strip():
+            layers[i] = work / "title.png"
+            headline_layer(storyboard.title.strip(), layers[i], size=64)
+        elif i == len(shots) - 1 and storyboard.closing.strip():
+            layers[i] = work / "closing.png"
+            headline_layer(storyboard.closing.strip(), layers[i], size=52)
+        elif shot.caption.strip():
+            layers[i] = work / f"caption_{i:03d}.png"
+            caption_layer(shot.caption.strip(), layers[i])
+
+    progress(f"מנפישים {len(shots)} קטעים ברצף, זה לוקח כמה דקות")
+    clips = make_clips(stills, work) if make_clips else {}
+
+    enc = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
+           "-pix_fmt", "yuv420p", "-r", str(FPS), "-threads", "2"]
+    frames = int(round(clip_seconds * FPS))
+    pieces: list[Path] = []
+    for i, shot in enumerate(shots):
+        progress(f"מחבר קטע {i + 1} מתוך {len(shots)}")
+        inputs: list[str] = []
+        last = i == len(shots) - 1
+        if i in clips:
+            inputs += ["-i", str(clips[i])]
+            graph = (f"[0:v]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},fps={FPS},setsar=1,"
+                     f"tpad=stop_mode=clone:stop_duration=8,trim=duration={clip_seconds},setpts=PTS-STARTPTS,"
+                     f"fps={FPS},settb=1/{FPS},format=yuv420p{grade}[base]")
+            n_inputs = 1
+        elif not last:  # fallback: zoom on this photo, dissolving into the next photo's first frame
+            inputs += ["-loop", "1", "-framerate", str(FPS), "-t", f"{clip_seconds}", "-i", str(stills[i]),
+                       "-loop", "1", "-framerate", str(FPS), "-t", "1", "-i", str(stills[i + 1])]
+            graph = (f"[0:v]{_motion(shot.motion, frames)},format=yuv420p,setsar=1{grade}[a];"
+                     f"[1:v]{_motion('static', FPS)},format=yuv420p,setsar=1{grade}[b];"
+                     f"[a][b]xfade=transition=dissolve:duration=1:offset={clip_seconds - 1}[base]")
+            n_inputs = 2
+        else:
+            inputs += ["-loop", "1", "-framerate", str(FPS), "-t", f"{clip_seconds}", "-i", str(stills[i])]
+            graph = f"[0:v]{_motion(shot.motion, frames)},format=yuv420p,setsar=1{grade}[base]"
+            n_inputs = 1
+        label = "base"
+        if i in layers:
+            inputs += ["-i", str(layers[i])]
+            graph += f";[base][{n_inputs}:v]overlay=0:0:eof_action=repeat,format=yuv420p[lay]"
+            label = "lay"
+        fades = []
+        if i == 0:
+            fades.append("fade=t=in:st=0:d=0.5")
+        if last:
+            fades.append(f"fade=t=out:st={clip_seconds - 0.8:.2f}:d=0.8")
+        graph += f";[{label}]{','.join(fades) if fades else 'null'}[v]"
+        piece = work / f"piece_{i:03d}.mp4"
+        cmd = [ffmpeg_exe(), "-y", "-hide_banner", "-loglevel", "error", "-filter_complex_threads", "1",
+               *inputs, "-filter_complex", graph, "-map", "[v]", "-t", f"{clip_seconds}", *enc, str(piece)]
+        subprocess.run(cmd, check=True, timeout=300)
+        pieces.append(piece)
+
+    progress("מרכיב את הסרטון")
+    total = clip_seconds * len(shots)
+    listing = work / "pieces.txt"
+    listing.write_text("".join(f"file '{p.name}'\n" for p in pieces))
+    cmd = [ffmpeg_exe(), "-y", "-hide_banner", "-loglevel", "error",
+           "-f", "concat", "-safe", "0", "-i", str(listing)]
+    track = music if music and music.exists() else (DEFAULT_MUSIC if DEFAULT_MUSIC.exists() else None)
+    if track:
+        cmd += ["-stream_loop", "-1", "-i", str(track),
+                "-filter_complex",
+                f"[1:a]atrim=0:{total:.3f},asetpts=PTS-STARTPTS,afade=t=in:d=0.4,"
+                f"afade=t=out:st={max(total - 1.5, 0):.2f}:d=1.5[a]",
+                "-map", "0:v", "-map", "[a]", "-c:a", "aac", "-b:a", "128k", "-shortest"]
+    cmd += ["-c:v", "copy", "-movflags", "+faststart", str(out)]
+    subprocess.run(cmd, check=True, timeout=300)
+    return out

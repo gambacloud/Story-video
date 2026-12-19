@@ -13,7 +13,7 @@ from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse
 
 from . import ai_storyboard, animate, photo_meta
-from .render import render
+from .render import render, render_continuous
 from .version import NOTE, VERSION
 from .storyboard import MOODS, default_storyboard, parse_storyboard
 
@@ -41,6 +41,33 @@ def _cleanup() -> None:
             jobs.pop(jid, None)
 
 
+def _render_job(job: dict, jid: str, photos: list[Path], board, music: Path | None,
+                ai: dict | None, progress) -> None:
+    """Pick the renderer for the job's mode. Whatever the AI parts do, the customer gets a video:
+    a render that fails with AI clips is redone without them."""
+    out = JOBS_DIR / jid / "story.mp4"
+    continuous = bool(ai and ai["continuous"])
+    make_clips = None
+    if ai and (ai["animate_max"] or continuous):
+        def make_clips(stills, work):
+            clips, clip_reports = animate.animate(board, stills, work, continuous=continuous)
+            if "debug" in job:
+                job["debug"]["animation"] = clip_reports
+            return clips
+    try:
+        if continuous:
+            render_continuous(photos, out, board, music=music, progress=progress,
+                              make_clips=make_clips, clip_seconds=animate.CLIP_SECONDS)
+        else:
+            render(photos, out, board, music=music, progress=progress, make_clips=make_clips)
+    except Exception:
+        if make_clips is None:
+            raise
+        if "debug" in job:
+            job["debug"]["animation_render_failed"] = True
+        render(photos, out, board, music=music, progress=progress)
+
+
 def _run(jid: str, photos: list[Path], board, music: Path | None, ai: dict | None = None) -> None:
     job = jobs[jid]
     job["status"] = "queued"
@@ -53,7 +80,8 @@ def _run(jid: str, photos: list[Path], board, music: Path | None, ai: dict | Non
                 job["message"] = "כותבים תסריט לסרטון"
                 board, report = ai_storyboard.propose(photos, ai["meta"], board, ai["description"],
                                                       ai["title"], keep_order=ai["keep_order"],
-                                                      animate_max=ai["animate_max"])
+                                                      animate_max=ai["animate_max"],
+                                                      continuous=ai["continuous"])
                 job["storyboard"] = board.to_json()
                 if "debug" in job:
                     job["debug"]["ai"] = report
@@ -61,23 +89,7 @@ def _run(jid: str, photos: list[Path], board, music: Path | None, ai: dict | Non
                 started = time.time()
             def progress(msg: str) -> None:
                 job["message"] = msg
-            make_clips = None
-            if ai and ai["animate_max"]:
-                def make_clips(stills, work):
-                    clips, clip_reports = animate.animate(board, stills, work)
-                    if "debug" in job:
-                        job["debug"]["animation"] = clip_reports
-                    return clips
-            try:
-                render(photos, JOBS_DIR / jid / "story.mp4", board, music=music, progress=progress,
-                       make_clips=make_clips)
-            except Exception:
-                if make_clips is None:
-                    raise
-                # A clip that ffmpeg can't use must not cost the customer the video: render without clips.
-                if "debug" in job:
-                    job["debug"]["animation_render_failed"] = True
-                render(photos, JOBS_DIR / jid / "story.mp4", board, music=music, progress=progress)
+            _render_job(job, jid, photos, board, music, ai, progress)
             job["status"] = "done"
             job["message"] = "מוכן"
             if "debug" in job:
@@ -101,7 +113,7 @@ def index() -> str:
 async def create_job(photos: list[UploadFile] = File(...), title: str = Form(""),
                      mood: str = Form("neutral"), storyboard: str = Form(""),
                      order: str = Form("taken"), description: str = Form(""),
-                     consent: str = Form(""),
+                     consent: str = Form(""), mode: str = Form("motion"),
                      music: UploadFile | None = File(None)) -> dict:
     _cleanup()
     if not 1 <= len(photos) <= MAX_PHOTOS:
@@ -117,6 +129,8 @@ async def create_job(photos: list[UploadFile] = File(...), title: str = Form("")
     has_music = music is not None and bool(music.filename)
     if has_music and Path(music.filename).suffix.lower() not in AUDIO:
         raise HTTPException(400, f"סוג קובץ מוזיקה לא נתמך: {music.filename}")
+    if mode == "continuous" and len(photos) > animate.continuous_max():
+        raise HTTPException(400, f"סרטון רציף בשלב הניסיון: עד {animate.continuous_max()} תמונות")
     for up in photos:
         if Path(up.filename or "").suffix.lower() not in ALLOWED:
             raise HTTPException(400, f"סוג קובץ לא נתמך: {up.filename}")
@@ -139,7 +153,7 @@ async def create_job(photos: list[UploadFile] = File(...), title: str = Form("")
     jobs[jid] = {"status": "queued", "message": "ממתין בתור", "created": time.time(),
                  "storyboard": board.to_json()}
     if DEBUG:  # read before the render deletes the uploads
-        jobs[jid]["debug"] = {"summary": photo_meta.summarize(meta), "photos": meta,
+        jobs[jid]["debug"] = {"mode": mode, "summary": photo_meta.summarize(meta), "photos": meta,
                               "storyboard": json.loads(board.to_json()),
                               "music": music.filename if has_music else None}
     # Claude plans only when it's configured and the customer didn't send a finished storyboard.
@@ -148,7 +162,8 @@ async def create_job(photos: list[UploadFile] = File(...), title: str = Form("")
         # Photos go to the animation service only with the customer's explicit consent.
         may_animate = animate.enabled() and consent == "yes"
         ai = {"meta": meta, "description": description[:500], "title": title[:60],
-              "keep_order": order == "manual", "animate_max": animate.max_clips() if may_animate else 0}
+              "keep_order": order == "manual", "animate_max": animate.max_clips() if may_animate else 0,
+              "continuous": may_animate and mode == "continuous"}
     threading.Thread(target=_run, args=(jid, saved, board, track, ai), daemon=True).start()
     return {"id": jid, "storyboard": board.to_json()}
 
@@ -209,6 +224,8 @@ def config() -> dict:
         if info["animate"]:
             info["animate_model"] = animate.model()
             info["animate_max"] = animate.max_clips()
+    if info["animate"]:
+        info["continuous_max"] = animate.continuous_max()
     return info
 
 

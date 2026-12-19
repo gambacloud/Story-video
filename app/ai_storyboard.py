@@ -142,6 +142,27 @@ def _first_json_object(text: str) -> str:
     raise ValueError("unfinished JSON in the answer")
 
 
+CONTINUOUS_NOTE = """MODE: continuous. The video is one unbroken take: an AI video model gets each photo as the first frame
+and the NEXT photo (in your final order) as the last frame, and invents the motion between them.
+Ignore the animation limit: every shot gets "animate": true and a "prompt".
+- A shot's prompt describes how this scene moves and turns into the next photo, in one English sentence. Use what the two
+  photos share (a person, an object, a direction of movement) to carry the change, for example
+  "the boy walks toward the river and the camera follows him onto the boat at sunset".
+- The last shot has no next photo: its prompt is gentle motion of that photo itself, ending calmly.
+- Keep people the same people; never add people, text or objects that aren't in either photo.
+- "seconds" and "transition" are ignored in this mode.
+"""
+
+
+def _all_animated(board: Storyboard) -> None:
+    """Continuous mode: every shot is a clip. A shot Claude left without a prompt gets a safe one."""
+    for n, shot in enumerate(board.shots):
+        shot.animate = True
+        if not shot.prompt.strip():
+            shot.prompt = ("gentle natural motion, slow camera drift, ending calmly" if n == len(board.shots) - 1
+                           else "the scene moves gently and flows naturally into the next moment, slow camera move")
+
+
 def _cap_animation(board: Storyboard, limit: int) -> None:
     """At most `limit` animated shots (cost is per clip), and enough screen time for a clip."""
     kept = 0
@@ -168,7 +189,7 @@ def _hybrid_order(shots: list, given: list[int], keep_order: bool) -> list:
 
 def propose(photos: list[Path], meta: list[dict], fallback: Storyboard,
             description: str, title: str, keep_order: bool = False,
-            animate_max: int = 0) -> tuple[Storyboard, dict]:
+            animate_max: int = 0, continuous: bool = False) -> tuple[Storyboard, dict]:
     """Return (storyboard, report). On any failure the fallback comes back, with the error in the report."""
     model = os.environ.get("AI_MODEL", "").strip() or DEFAULT_MODEL
     report: dict = {"model": model}
@@ -178,7 +199,7 @@ def propose(photos: list[Path], meta: list[dict], fallback: Storyboard,
             f"Customer's description: {description.strip() or '(none)'}\n"
             f"Customer's title: {title.strip() or '(none, write one)'}\n"
             + ("The customer arranged the order by hand: keep it exactly.\n" if keep_order else "")
-            + f"Photos you may animate: {animate_max}.\n"
+            + (CONTINUOUS_NOTE if continuous else f"Photos you may animate: {animate_max}.\n")
             + "Photos follow in the suggested order. Each is introduced by its number, date taken and size.")}]
         for shot in fallback.shots:
             info = meta[shot.photo]
@@ -219,12 +240,15 @@ def propose(photos: list[Path], meta: list[dict], fallback: Storyboard,
         raw = json.loads(_first_json_object(text))
         if title.strip():
             raw["title"] = title.strip()  # the customer's own title always wins
-        if animate_max:
+        if animate_max or continuous:
             report["animate_prompts"] = {str(x.get("photo")): x.get("prompt", "") for x in raw.get("shots", [])
                                          if isinstance(x, dict) and x.get("animate")}
         board = parse_storyboard(json.dumps(raw, ensure_ascii=False), len(photos))
         board.shots = _hybrid_order(board.shots, [s.photo for s in fallback.shots], keep_order)
-        _cap_animation(board, animate_max)
+        if continuous:
+            _all_animated(board)
+        else:
+            _cap_animation(board, animate_max)
         report["why"] = {str(s.get("photo")): s.get("why", "") for s in raw.get("shots", []) if isinstance(s, dict)}
         report["used"] = True
         return board, report
