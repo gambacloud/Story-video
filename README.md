@@ -26,6 +26,10 @@ Live app: `make-seret` on Heroku, auto-deploys on every push to `main`.
 - `app/main.py` saves the upload, renders in a background thread (Heroku cuts requests after 30 seconds), and the page polls for status.
 - One render at a time. Jobs live in `/tmp` and are deleted after 24 hours, or when the dyno restarts.
 
+## Debug panel
+
+Set the Heroku config var `SHOW_DEBUG=true` (Settings › Reveal Config Vars) to show a collapsible "technical info" panel under each job: EXIF date, GPS and camera per photo, a summary, and render time. Remove the var to hide it. No redeploy needed: changing a config var restarts the dyno.
+
 ## Storyboard
 
 Every render executes a storyboard (`app/storyboard.py`). The page sends `title` and `mood` and gets a default one; a client can also post a full `storyboard` JSON:

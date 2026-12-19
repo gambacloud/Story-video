@@ -30,6 +30,14 @@
   .status { color:var(--muted); min-height:1.4em; }
   .err { color:#a32d2d; }
   video { width:100%; border-radius:10px; background:#000; }
+  details.debug { background:#fff; border:1px dashed var(--line); border-radius:12px; padding:14px 16px; font-size:14px; }
+  details.debug summary { cursor:pointer; font-weight:700; min-height:28px; }
+  details.debug .sum { margin:10px 0; line-height:1.7; }
+  details.debug .tbl { overflow-x:auto; }
+  details.debug table { border-collapse:collapse; width:100%; font-size:12.5px; }
+  details.debug th, details.debug td { border-bottom:1px solid var(--line); padding:5px 6px; text-align:start; white-space:nowrap; }
+  details.debug .warn { color:#854f0b; }
+  details.debug td.ltr { direction:ltr; text-align:right; unicode-bidi:isolate; }
   a.dl { display:inline-block; text-align:center; padding:12px; border:1px solid var(--accent); color:var(--accent); border-radius:10px; text-decoration:none; font-weight:700; }
 </style>
 </head>
@@ -68,9 +76,19 @@
     <video id="video" controls playsinline></video>
     <a id="dl" class="dl" href="#">הורדת הסרטון</a>
   </div>
+  <details id="debug" class="debug" hidden>
+    <summary>מידע טכני (מצב בדיקה)</summary>
+    <div id="debugSum" class="sum"></div>
+    <div class="tbl"><table><thead><tr>
+      <th>#</th><th>קובץ</th><th>צולם</th><th>מיקום</th><th>מצלמה</th><th>גודל</th><th>תוכנה</th>
+    </tr></thead><tbody id="debugRows"></tbody></table></div>
+    <div class="sum">* תאריך שינוי הקובץ, לא תאריך הצילום.</div>
+  </details>
 </main>
 <script>
 const MAX = 30;
+let DEBUG = false;
+fetch("/api/config").then((r) => r.json()).then((c) => { DEBUG = !!c.debug; }).catch(() => {});
 let items = [];  // {file, url}
 const $ = (id) => document.getElementById(id);
 
@@ -132,6 +150,7 @@ async function poll(id) {
     const job = await res.json();
     if (!res.ok) throw new Error(job.detail || "שגיאה");
     $("status").textContent = job.message;
+    if (DEBUG && job.debug) showDebug(job.debug);
     if (job.status === "done") {
       $("video").src = `/api/jobs/${id}/video`;
       $("dl").href = `/api/jobs/${id}/video?download=true`;
@@ -142,6 +161,49 @@ async function poll(id) {
     if (job.status === "error") throw new Error(job.message);
     setTimeout(() => poll(id), 2000);
   } catch (err) { fail(err.message); }
+}
+function cell(row, text, cls) {
+  const td = document.createElement("td");
+  td.textContent = text ?? "—";
+  if (cls) td.className = cls;
+  row.appendChild(td);
+  return td;
+}
+const L = (v) => (v === null || v === undefined) ? "—" : `\u2066${v}\u2069`;  // keep numbers/dates left-to-right
+const MOODS = { neutral: "טבעי", nostalgic: "נוסטלגי", joyful: "שמח" };
+function showDebug(d) {
+  const s = d.summary;
+  const order = s.upload_order_matches_dates === null ? "אין מספיק תאריכים לבדוק"
+    : s.upload_order_matches_dates ? "כן" : "לא, הסדר שונה מסדר הצילום";
+  const lines = [
+    `תמונות: ${s.photos} · עם תאריך צילום: ${s.with_date} · עם מיקום: ${s.with_gps} · בלי EXIF בכלל: ${s.without_exif}`,
+    `טווח צילום: ${L(s.first_taken)} עד ${L(s.last_taken)}`,
+    `סדר ההעלאה תואם לתאריכים: ${order}`,
+    `מצלמות: ${s.cameras.length ? L(s.cameras.join(", ")) : "—"}`,
+    `מוזיקה: ${d.music ? L(d.music) : "ללא"} · אווירה: ${MOODS[d.storyboard.mood] ?? d.storyboard.mood}`,
+  ];
+  if (d.render_seconds !== undefined) lines.push(`זמן רינדור: ${d.render_seconds} שניות · גודל סרטון: ${L(d.video_kb + "KB")}`);
+  $("debugSum").replaceChildren(...lines.map((t) => { const p = document.createElement("div"); p.textContent = t; return p; }));
+  const rows = d.photos.map((p, i) => {
+    const tr = document.createElement("tr");
+    cell(tr, String(i + 1));
+    cell(tr, p.file, "ltr");
+    cell(tr, p.taken ? p.taken.replace(/^(\d{4}):(\d{2}):(\d{2})/, "$3/$2/$1") + (p.taken_source === "file" ? " *" : "") : "אין", p.taken ? "ltr" : "warn");
+    const g = cell(tr, p.gps ? "" : "אין", p.gps ? "ltr" : "warn");
+    if (p.gps) {
+      const a = document.createElement("a");
+      a.href = `https://www.google.com/maps?q=${p.gps.lat},${p.gps.lon}`;
+      a.target = "_blank"; a.rel = "noopener";
+      a.textContent = `${p.gps.lat}, ${p.gps.lon}`;
+      g.appendChild(a);
+    }
+    cell(tr, p.camera, "ltr");
+    cell(tr, p.width ? `${p.width}×${p.height} · ${p.size_kb}KB` : p.error, "ltr");
+    cell(tr, p.software, "ltr");
+    return tr;
+  });
+  $("debugRows").replaceChildren(...rows);
+  $("debug").hidden = false;
 }
 function fail(msg) {
   $("status").className = "status err";

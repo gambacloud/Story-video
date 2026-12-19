@@ -9,6 +9,7 @@ A service that turns 10 to 30 photos into a short, emotional story video (about 
   - A single graph with every photo needs about 2.6 GB. Do not go back to that.
   - The next shot inside a segment is trimmed to the transition length, or ffmpeg queues frames it never uses.
   - Captions are a single-frame PNG input with `eof_action=repeat`. A looped caption input runs ahead of zoompan and costs about 150 MB more.
+- Debug panel: Heroku config var `SHOW_DEBUG=true` shows a collapsible technical panel (EXIF per photo via `app/photo_meta.py`: date taken, GPS, camera, editing software; summary; render time). Unset it to hide. GPS is personal data: show it only in this panel, never log it.
 - Music: an optional upload from the page, else `app/assets/music.mp3` if present. Trimmed to the video and faded out.
 - `app/main.py`: FastAPI. Upload, background thread render, polling, download. Job state lives in memory and files in `/tmp`, so both are lost when the dyno restarts.
 - ffmpeg comes from `imageio-ffmpeg`, so no buildpack is needed. Hebrew titles go through `python-bidi` with Pillow's BASIC layout. Do not let raqm reorder them a second time.

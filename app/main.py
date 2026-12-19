@@ -1,6 +1,8 @@
 """Happy path web app: upload photos -> background render -> watch / download."""
 from __future__ import annotations
 
+import json
+import os
 import shutil
 import threading
 import time
@@ -10,6 +12,7 @@ from pathlib import Path
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse
 
+from . import photo_meta
 from .render import render
 from .storyboard import MOODS, default_storyboard, parse_storyboard
 
@@ -24,6 +27,9 @@ MAX_AUDIO_MB = 15
 app = FastAPI(title="Story video")
 jobs: dict[str, dict] = {}
 render_slot = threading.Semaphore(1)  # one render at a time keeps a small dyno alive
+
+# Heroku config var SHOW_DEBUG=true turns on the technical panel; unset it to hide.
+DEBUG = os.environ.get("SHOW_DEBUG", "").strip().lower() in ("1", "true", "yes", "on")
 
 
 def _cleanup() -> None:
@@ -40,12 +46,16 @@ def _run(jid: str, photos: list[Path], board, music: Path | None) -> None:
     job["message"] = "ממתין בתור"
     with render_slot:
         job["status"] = "running"
+        started = time.time()
         try:
             def progress(msg: str) -> None:
                 job["message"] = msg
             render(photos, JOBS_DIR / jid / "story.mp4", board, music=music, progress=progress)
             job["status"] = "done"
             job["message"] = "מוכן"
+            if "debug" in job:
+                job["debug"]["render_seconds"] = round(time.time() - started, 1)
+                job["debug"]["video_kb"] = round((JOBS_DIR / jid / "story.mp4").stat().st_size / 1024)
         except Exception as exc:  # surface the failure to the page instead of hanging
             job["status"] = "error"
             job["message"] = "משהו נכשל בהרכבת הסרטון"
@@ -92,6 +102,11 @@ async def create_job(photos: list[UploadFile] = File(...), title: str = Form("")
         raise
     jobs[jid] = {"status": "queued", "message": "ממתין בתור", "created": time.time(),
                  "storyboard": board.to_json()}
+    if DEBUG:  # read before the render deletes the uploads
+        meta = [photo_meta.extract(p, up.filename or "") for p, up in zip(saved, photos)]
+        jobs[jid]["debug"] = {"summary": photo_meta.summarize(meta), "photos": meta,
+                              "storyboard": json.loads(board.to_json()),
+                              "music": music.filename if has_music else None}
     threading.Thread(target=_run, args=(jid, saved, board, track), daemon=True).start()
     return {"id": jid, "storyboard": board.to_json()}
 
@@ -139,6 +154,11 @@ def job_video(jid: str, download: bool = False) -> FileResponse:
         raise HTTPException(404, "הסרטון עוד לא מוכן")
     return FileResponse(path, media_type="video/mp4",
                         filename="story.mp4" if download else None)
+
+
+@app.get("/api/config")
+def config() -> dict:
+    return {"debug": DEBUG}
 
 
 @app.get("/health")
