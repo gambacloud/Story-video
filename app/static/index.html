@@ -15,6 +15,9 @@
   .card { background:#fff; border:1px solid var(--line); border-radius:12px; padding:20px; display:flex; flex-direction:column; gap:14px; }
   label { font-weight:600; font-size:15px; }
   textarea { width:100%; padding:12px; border:1px solid var(--line); border-radius:8px; font-size:16px; font-family:inherit; resize:vertical; }
+  .chips { display:flex; flex-wrap:wrap; gap:8px; margin-top:-4px; }
+  .chip { border:1px solid var(--line); background:#fff; color:var(--ink); border-radius:999px; padding:8px 14px; min-height:40px; font-size:14px; cursor:pointer; font-family:inherit; }
+  .chip:hover, .chip:focus-visible { border-color:var(--accent); color:var(--accent); }
   #storyBox { display:flex; flex-direction:column; gap:14px; }
   input[type=text], select { width:100%; padding:12px; border:1px solid var(--line); border-radius:8px; font-size:16px; background:#fff; }
   input[type=file]#music { font-size:15px; }
@@ -53,6 +56,17 @@
   <div class="card">
     <label for="title">כותרת פתיחה (לא חובה)</label>
     <input id="title" type="text" maxlength="60" placeholder="למשל: יום הולדת 40 לדנה">
+    <div class="chips" role="group" aria-label="דוגמאות לכותרת">
+      <button type="button" class="chip">מסע שורשים</button>
+      <button type="button" class="chip">בעקבות סבא וסבתא</button>
+      <button type="button" class="chip">אמא ושני בנים</button>
+      <button type="button" class="chip">חוזרים למקום שבו הכל התחיל</button>
+      <button type="button" class="chip">יום הולדת 40 לדנה</button>
+      <button type="button" class="chip">בר המצווה של איתי</button>
+      <button type="button" class="chip">החתונה שלנו</button>
+      <button type="button" class="chip">לזכרו של סבא</button>
+    </div>
+    <p class="hint">לוחצים על דוגמה, ואז אפשר לערוך אותה או להוסיף עוד דוגמה אחריה.</p>
 
     <div id="storyBox" hidden>
       <label for="description">ספרו על הסרטון במשפט או שניים</label>
@@ -129,6 +143,19 @@ function move(i, step) {
   manualOrder = true;
   draw();
 }
+// Title examples: first tap fills the field, a later tap adds to it; then it's free to edit.
+document.querySelectorAll(".chip").forEach((chip) => {
+  chip.onclick = () => {
+    const field = $("title");
+    const current = field.value.trim();
+    const add = chip.textContent.trim();
+    const next = current ? `${current}, ${add}` : add;
+    field.value = next.slice(0, Number(field.maxLength) || 60);
+    field.focus();
+    field.setSelectionRange(field.value.length, field.value.length);
+  };
+});
+
 $("files").onchange = (e) => {
   const picked = [...e.target.files].sort((a, b) => a.lastModified - b.lastModified);
   for (const f of picked) {
