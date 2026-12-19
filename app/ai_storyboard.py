@@ -146,10 +146,12 @@ def _first_json_object(text: str) -> str:
 CONTINUOUS_NOTE = """MODE: continuous. The video is one unbroken take: an AI video model gets each photo as the first frame
 and the NEXT photo (in your final order) as the last frame, and invents the motion between them.
 Ignore the animation limit: every shot gets "animate": true and a "prompt".
-- A shot's prompt describes how this scene moves and turns into the next photo, in one English sentence, with clear,
-  noticeable motion of the people and a confident camera move (customers found gentle motion too still). Use what the two
-  photos share (a person, an object, a direction of movement) to carry the change, for example
-  "the boy walks toward the river and the camera follows him onto the boat at sunset".
+- Each clip is only about 3 seconds, and its whole job is the CHANGE from this photo to the next one. A prompt that
+  describes only this photo makes the model hold it and then jump, which viewers see as a cut. So every prompt has two
+  halves in one English sentence: the motion that starts the move, then what it becomes, naming what is in the NEXT photo
+  (in your final order), for example "the boy runs toward the camera and his jacket fills the frame, opening onto his
+  grandmother laughing at the kitchen table". Carry the change with a confident camera move (push in, whip pan, pull
+  back) or with something the two photos share (a person, a colour, a direction of movement).
 - The last shot has no next photo: its prompt is gentle motion of that photo itself, ending calmly.
 - Keep people the same people; never add people, text or objects that aren't in either photo.
 - "seconds" and "transition" are ignored in this mode.

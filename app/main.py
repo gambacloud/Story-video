@@ -57,7 +57,7 @@ def _render_job(job: dict, jid: str, photos: list[Path], board, music: Path | No
     try:
         if continuous:
             render_continuous(photos, out, board, music=music, progress=progress,
-                              make_clips=make_clips, clip_seconds=animate.CLIP_SECONDS)
+                              make_clips=make_clips, clip_seconds=animate.continuous_seconds())
         else:
             render(photos, out, board, music=music, progress=progress, make_clips=make_clips)
     except Exception:

@@ -273,7 +273,8 @@ function showDebug(d) {
   }
   (d.animation ?? []).forEach((a) => {
     lines.push(a.ok
-      ? `הנפשה${a.to_next ? " (אל התמונה הבאה)" : ""}, תמונה ${a.photo + 1}: ${a.seconds} שניות · עלות ${L(a.cost_usd == null ? "?" : "$" + a.cost_usd)} · ${L(a.key ?? "")}`
+      ? `הנפשה${a.to_next ? " (אל התמונה הבאה)" : ""}, תמונה ${a.photo + 1}: קליפ ${a.clip_seconds ?? "?"} ש' · המתנה ${a.seconds} ש' · עלות ${L(a.cost_usd == null ? "?" : "$" + a.cost_usd)}`
+        + (a.end_match == null ? "" : ` · נחיתה על הבאה: ${a.end_match}%${a.end_match < 75 ? " ⚠️ קפיצה" : ""}`)
       : `הנפשה, תמונה ${a.photo + 1}: נכשלה, זום רגיל (${L(a.error ?? "")})`);
     lines.push(`  ${L(a.prompt)}`);
   });
