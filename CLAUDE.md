@@ -9,6 +9,8 @@ A service that turns 10 to 30 photos into a short, emotional story video (about 
   - A single graph with every photo needs about 2.6 GB. Do not go back to that.
   - The next shot inside a segment is trimmed to the transition length, or ffmpeg queues frames it never uses.
   - Captions are a single-frame PNG input with `eof_action=repeat`. A looped caption input runs ahead of zoompan and costs about 150 MB more.
+- Claude storyboard (`app/ai_storyboard.py`): when `ANTHROPIC_API_KEY` is set, Claude gets the customer's description, title, and 512px previews with date taken, and returns storyboard JSON. It runs in the background before rendering. Any failure falls back to the rules board. Model from `AI_MODEL` (default `claude-haiku-5-5`). The customer's own title and a hand-made order always win. The prompt forbids inventing places; keep it that way.
+- Photo order: by EXIF date taken (`photo_meta.chronological_order`) unless the customer reordered by hand.
 - Debug panel: Heroku config var `SHOW_DEBUG=true` shows a collapsible technical panel (EXIF per photo via `app/photo_meta.py`: date taken, GPS, camera, editing software; summary; render time). Unset it to hide. GPS is personal data: show it only in this panel, never log it.
 - Music: an optional upload from the page, else `app/assets/music.mp3` if present. Trimmed to the video and faded out.
 - `app/main.py`: FastAPI. Upload, background thread render, polling, download. Job state lives in memory and files in `/tmp`, so both are lost when the dyno restarts.
@@ -24,7 +26,7 @@ A service that turns 10 to 30 photos into a short, emotional story video (about 
 
 ## Next steps, in order
 1. Done: live on Heroku (app `make-seret`, auto-deploys from `main`). Done: storyboard renderer, music upload, mood grade.
-1b. Storyboard screen in the page: per photo, motion, transition and caption menus, before rendering. Then an AI that proposes the storyboard from the photos.
+1b. Done: Claude proposes the storyboard. Next: tune the prompt on the first real case (a roots trip: mother and two sons), then a storyboard screen in the page to review and edit Claude's proposal before rendering.
 2. Job state and queue in Upstash Redis (REST; see `share.py` and `ratelimit.py` in gambacloud/sfdc-flow-tool). Files go to R2 or S3.
 3. A worker that can run on a local machine and pull jobs from Upstash (hybrid mode).
 4. AI touch through fal (Wan about $0.05/s, Kling 2.5 Turbo Pro about $0.07/s; Veo only for hard transitions), with routing by difficulty.

@@ -1,0 +1,129 @@
+"""Ask Claude to propose the storyboard.
+
+Claude only writes JSON in the storyboard's shape; parse_storyboard then makes
+it safe and the renderer executes it. Any failure falls back to the rules-based
+storyboard, so a missing key or a bad answer never blocks a video.
+
+Config vars: ANTHROPIC_API_KEY (off when unset), AI_MODEL (default Haiku).
+"""
+from __future__ import annotations
+
+import base64
+import io
+import json
+import os
+import time
+from pathlib import Path
+
+import httpx
+from PIL import Image, ImageOps
+
+from .storyboard import MOODS, MOTIONS, TRANSITIONS, Storyboard, parse_storyboard
+
+API_URL = "https://api.anthropic.com/v1/messages"
+DEFAULT_MODEL = "claude-haiku-5-5"
+PREVIEW_PX = 512          # photos are sent small: enough to see, cheap in tokens
+
+SYSTEM = f"""You are the editor of a short, emotional family story video made from the customer's photos.
+You do not render anything. You only write the storyboard as JSON.
+
+Return exactly one JSON object and nothing else:
+{{"title": str, "mood": one of {list(MOODS)},
+  "shots": [{{"photo": int, "seconds": number, "motion": one of {list(MOTIONS)},
+             "transition": one of {list(TRANSITIONS)}, "caption": str, "why": str}}]}}
+
+Rules:
+- Use every photo exactly once. "photo" is the photo's number as given.
+- Order: keep the order you are given (it is already by date taken) unless two photos are clearly out of place in the story.
+- Title: Hebrew, at most 40 characters, warm and simple. If the customer gave a title, use it exactly as written.
+- Captions: Hebrew, at most 30 characters, on at most one shot in three, only where they add something (a place, a moment, a person's role such as "אמא").
+  Never invent facts. Name a place only if the customer's description names it or it is an unmistakable world-famous landmark. When unsure, leave the caption empty.
+- Seconds: 2 to 4. Give strong, emotional photos more time; give near-duplicates less.
+- Motion: pan_left or pan_right for wide landscapes and groups; zoom_in for faces and details; zoom_out for opening a scene; static rarely.
+- Transitions: mostly fade or dissolve. Use at most two others in the whole video, at turning points (a new day, a new place).
+- Mood: nostalgic for roots, memorial and family-history stories; joyful for celebrations; neutral otherwise.
+- "why": a few English words explaining your choice for that shot, for the developer."""
+
+
+def enabled() -> bool:
+    return bool(os.environ.get("ANTHROPIC_API_KEY", "").strip())
+
+
+def _preview(path: Path) -> str:
+    img = ImageOps.exif_transpose(Image.open(path)).convert("RGB")
+    img.thumbnail((PREVIEW_PX, PREVIEW_PX))
+    buf = io.BytesIO()
+    img.save(buf, "JPEG", quality=80)
+    return base64.b64encode(buf.getvalue()).decode()
+
+
+def _first_json_object(text: str) -> str:
+    start = text.find("{")
+    if start < 0:
+        raise ValueError("no JSON in the answer")
+    depth, in_str, escape = 0, False, False
+    for i, ch in enumerate(text[start:], start):
+        if in_str:
+            if escape:
+                escape = False
+            elif ch == "\\":
+                escape = True
+            elif ch == '"':
+                in_str = False
+        elif ch == '"':
+            in_str = True
+        elif ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                return text[start:i + 1]
+    raise ValueError("unfinished JSON in the answer")
+
+
+def propose(photos: list[Path], meta: list[dict], fallback: Storyboard,
+            description: str, title: str, keep_order: bool = False) -> tuple[Storyboard, dict]:
+    """Return (storyboard, report). On any failure the fallback comes back, with the error in the report."""
+    model = os.environ.get("AI_MODEL", "").strip() or DEFAULT_MODEL
+    report: dict = {"model": model}
+    started = time.time()
+    try:
+        content: list[dict] = [{"type": "text", "text": (
+            f"Customer's description: {description.strip() or '(none)'}\n"
+            f"Customer's title: {title.strip() or '(none, write one)'}\n"
+            + ("The customer arranged the order by hand: keep it exactly.\n" if keep_order else "")
+            + "Photos follow in the suggested order. Each is introduced by its number, date taken and size.")}]
+        for shot in fallback.shots:
+            info = meta[shot.photo]
+            taken = info.get("taken") or "unknown"
+            content.append({"type": "text",
+                            "text": f"Photo {shot.photo}: taken {taken}, {info.get('width')}x{info.get('height')}"})
+            content.append({"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
+                                                         "data": _preview(photos[shot.photo])}})
+        response = httpx.post(API_URL, timeout=90, headers={
+            "x-api-key": os.environ["ANTHROPIC_API_KEY"].strip(),
+            "anthropic-version": "2023-06-01",
+            "content-type": "application/json",
+        }, json={"model": model, "max_tokens": 4000, "system": SYSTEM,
+                 "messages": [{"role": "user", "content": content}]})
+        if response.status_code != 200:
+            raise RuntimeError(f"API {response.status_code}: {response.text[:300]}")
+        body = response.json()
+        usage = body.get("usage", {})
+        report.update(input_tokens=usage.get("input_tokens"), output_tokens=usage.get("output_tokens"))
+        text = "".join(block.get("text", "") for block in body.get("content", []) if block.get("type") == "text")
+        raw = json.loads(_first_json_object(text))
+        if title.strip():
+            raw["title"] = title.strip()  # the customer's own title always wins
+        board = parse_storyboard(json.dumps(raw, ensure_ascii=False), len(photos))
+        if keep_order:  # hand-made order is the customer's call, not Claude's
+            rank = {shot.photo: n for n, shot in enumerate(fallback.shots)}
+            board.shots.sort(key=lambda shot: rank[shot.photo])
+        report["why"] = {str(s.get("photo")): s.get("why", "") for s in raw.get("shots", []) if isinstance(s, dict)}
+        report["used"] = True
+        return board, report
+    except Exception as exc:  # never block the video on the AI
+        report.update(used=False, error=f"{type(exc).__name__}: {str(exc)[:300]}")
+        return fallback, report
+    finally:
+        report["seconds"] = round(time.time() - started, 1)

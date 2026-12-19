@@ -14,6 +14,8 @@
   p.lead { margin:0; color:var(--muted); line-height:1.5; }
   .card { background:#fff; border:1px solid var(--line); border-radius:12px; padding:20px; display:flex; flex-direction:column; gap:14px; }
   label { font-weight:600; font-size:15px; }
+  textarea { width:100%; padding:12px; border:1px solid var(--line); border-radius:8px; font-size:16px; font-family:inherit; resize:vertical; }
+  #storyBox { display:flex; flex-direction:column; gap:14px; }
   input[type=text], select { width:100%; padding:12px; border:1px solid var(--line); border-radius:8px; font-size:16px; background:#fff; }
   input[type=file]#music { font-size:15px; }
   .hint { margin:-8px 0 0; font-size:13px; color:var(--muted); }
@@ -52,6 +54,12 @@
     <label for="title">כותרת פתיחה (לא חובה)</label>
     <input id="title" type="text" maxlength="60" placeholder="למשל: יום הולדת 40 לדנה">
 
+    <div id="storyBox" hidden>
+      <label for="description">ספרו על הסרטון במשפט או שניים</label>
+      <textarea id="description" rows="3" maxlength="500" placeholder="למשל: טיול שורשים לפולין, אמא ושני בנים, בעקבות סבא שנולד בלודז'"></textarea>
+      <p class="hint">את התאריכים אנחנו לוקחים מהתמונות. כתבו מה שאין בהן: לאן, מי, ולמה.</p>
+    </div>
+
     <label for="mood">אווירה</label>
     <select id="mood">
       <option value="neutral">טבעי</option>
@@ -88,7 +96,10 @@
 <script>
 const MAX = 30;
 let DEBUG = false;
-fetch("/api/config").then((r) => r.json()).then((c) => { DEBUG = !!c.debug; }).catch(() => {});
+fetch("/api/config").then((r) => r.json()).then((c) => {
+  DEBUG = !!c.debug;
+  $("storyBox").hidden = !c.ai;
+}).catch(() => {});
 let items = [];  // {file, url}
 let manualOrder = false;  // once the customer moves a photo, keep their order
 const $ = (id) => document.getElementById(id);
@@ -137,6 +148,7 @@ $("go").onclick = async () => {
   form.append("title", $("title").value);
   form.append("mood", $("mood").value);
   form.append("order", manualOrder ? "manual" : "taken");
+  form.append("description", $("description").value);
   if ($("music").files[0]) form.append("music", $("music").files[0]);
   items.forEach((it) => form.append("photos", it.file));
   try {
@@ -186,6 +198,16 @@ function showDebug(d) {
     `מצלמות: ${s.cameras.length ? L(s.cameras.join(", ")) : "—"}`,
     `מוזיקה: ${d.music ? L(d.music) : "ללא"} · אווירה: ${MOODS[d.storyboard.mood] ?? d.storyboard.mood}`,
   ];
+  if (d.ai) {
+    lines.push(d.ai.used
+      ? `תסריט: ${L(d.ai.model)} · ${d.ai.seconds} שניות · ${L(d.ai.input_tokens + "/" + d.ai.output_tokens)} טוקנים`
+      : `תסריט: לפי כללים (${L(d.ai.error ?? "")})`);
+    if (d.storyboard.title) lines.push(`כותרת: ${d.storyboard.title}`);
+    d.storyboard.shots.forEach((x) => {
+      const why = d.ai.why?.[String(x.photo)] ?? "";
+      lines.push(`תמונה ${x.photo + 1}: ${x.seconds} שנ׳ · ${x.motion} · ${x.transition}${x.caption ? " · \"" + x.caption + "\"" : ""}${why ? " · " + L(why) : ""}`);
+    });
+  }
   if (d.render_seconds !== undefined) lines.push(`זמן רינדור: ${d.render_seconds} שניות · גודל סרטון: ${L(d.video_kb + "KB")}`);
   $("debugSum").replaceChildren(...lines.map((t) => { const p = document.createElement("div"); p.textContent = t; return p; }));
   const rows = d.photos.map((p, i) => {

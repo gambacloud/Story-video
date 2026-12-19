@@ -12,7 +12,7 @@ from pathlib import Path
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse
 
-from . import photo_meta
+from . import ai_storyboard, photo_meta
 from .render import render
 from .storyboard import MOODS, default_storyboard, parse_storyboard
 
@@ -40,7 +40,7 @@ def _cleanup() -> None:
             jobs.pop(jid, None)
 
 
-def _run(jid: str, photos: list[Path], board, music: Path | None) -> None:
+def _run(jid: str, photos: list[Path], board, music: Path | None, ai: dict | None = None) -> None:
     job = jobs[jid]
     job["status"] = "queued"
     job["message"] = "ממתין בתור"
@@ -48,6 +48,15 @@ def _run(jid: str, photos: list[Path], board, music: Path | None) -> None:
         job["status"] = "running"
         started = time.time()
         try:
+            if ai:  # Claude proposes the storyboard; rules-based board is the fallback
+                job["message"] = "כותבים תסריט לסרטון"
+                board, report = ai_storyboard.propose(photos, ai["meta"], board, ai["description"],
+                                                      ai["title"], keep_order=ai["keep_order"])
+                job["storyboard"] = board.to_json()
+                if "debug" in job:
+                    job["debug"]["ai"] = report
+                    job["debug"]["storyboard"] = json.loads(board.to_json())
+                started = time.time()
             def progress(msg: str) -> None:
                 job["message"] = msg
             render(photos, JOBS_DIR / jid / "story.mp4", board, music=music, progress=progress)
@@ -73,7 +82,7 @@ def index() -> str:
 @app.post("/api/jobs")
 async def create_job(photos: list[UploadFile] = File(...), title: str = Form(""),
                      mood: str = Form("neutral"), storyboard: str = Form(""),
-                     order: str = Form("taken"),
+                     order: str = Form("taken"), description: str = Form(""),
                      music: UploadFile | None = File(None)) -> dict:
     _cleanup()
     if not 1 <= len(photos) <= MAX_PHOTOS:
@@ -114,7 +123,12 @@ async def create_job(photos: list[UploadFile] = File(...), title: str = Form("")
         jobs[jid]["debug"] = {"summary": photo_meta.summarize(meta), "photos": meta,
                               "storyboard": json.loads(board.to_json()),
                               "music": music.filename if has_music else None}
-    threading.Thread(target=_run, args=(jid, saved, board, track), daemon=True).start()
+    # Claude plans only when it's configured and the customer didn't send a finished storyboard.
+    ai = None
+    if ai_storyboard.enabled() and not storyboard.strip():
+        ai = {"meta": meta, "description": description[:500], "title": title[:60],
+              "keep_order": order == "manual"}
+    threading.Thread(target=_run, args=(jid, saved, board, track, ai), daemon=True).start()
     return {"id": jid, "storyboard": board.to_json()}
 
 
@@ -165,7 +179,7 @@ def job_video(jid: str, download: bool = False) -> FileResponse:
 
 @app.get("/api/config")
 def config() -> dict:
-    return {"debug": DEBUG}
+    return {"debug": DEBUG, "ai": ai_storyboard.enabled()}
 
 
 @app.get("/health")

@@ -26,6 +26,10 @@ Live app: `make-seret` on Heroku, auto-deploys on every push to `main`.
 - `app/main.py` saves the upload, renders in a background thread (Heroku cuts requests after 30 seconds), and the page polls for status.
 - One render at a time. Jobs live in `/tmp` and are deleted after 24 hours, or when the dyno restarts.
 
+## Claude writes the storyboard
+
+Set `ANTHROPIC_API_KEY` as a Heroku config var. The page then shows a "tell us about the video" field, and Claude proposes the order, timing, motion, transitions, captions and title from the description and small previews of the photos. Optional `AI_MODEL` (default `claude-haiku-5-5`). Without the key, or if the call fails, the rules-based storyboard is used. Photos are sent to the Anthropic API for this step.
+
 ## Debug panel
 
 Set the Heroku config var `SHOW_DEBUG=true` (Settings › Reveal Config Vars) to show a collapsible "technical info" panel under each job: EXIF date, GPS and camera per photo, a summary, and render time. Remove the var to hide it. No redeploy needed: changing a config var restarts the dyno.
