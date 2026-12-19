@@ -58,7 +58,9 @@ Return exactly one JSON object and nothing else:
 
 Rules:
 - Use every photo exactly once. "photo" is the photo's number as given.
-- Order: keep the order you are given (it is already by date taken) unless two photos are clearly out of place in the story.
+- Order: the photos come in the order they were taken; keep it. You may move ONE photo to the very start as the opening
+  and ONE photo to the very end as the closing (for example the strongest portrait as the last image), when that tells
+  the story better. Every other photo stays in its original order.
 - Title: Hebrew, at most 40 characters, warm and simple. If the customer gave a title, use it exactly as written.
 - Captions: Hebrew, at most 30 characters, on at most one shot in three, only where they add something (a place, a moment, a person's role such as "אמא").
   Never invent facts. Name a place only if the customer's description names it or it is an unmistakable world-famous landmark. When unsure, leave the caption empty.
@@ -129,6 +131,19 @@ def _first_json_object(text: str) -> str:
     raise ValueError("unfinished JSON in the answer")
 
 
+def _hybrid_order(shots: list, given: list[int], keep_order: bool) -> list:
+    """Enforce the order rule whatever Claude returned: the given order (by date
+    taken, or by hand), except one opening and one closing photo of Claude's choice.
+    A hand-made order is the customer's call and is kept exactly."""
+    by_photo = {shot.photo: shot for shot in shots}
+    if keep_order or len(given) < 3:
+        sequence = given
+    else:
+        opening, closing = shots[0].photo, shots[-1].photo
+        sequence = [opening] + [p for p in given if p not in (opening, closing)] + [closing]
+    return [by_photo[p] for p in sequence]
+
+
 def propose(photos: list[Path], meta: list[dict], fallback: Storyboard,
             description: str, title: str, keep_order: bool = False) -> tuple[Storyboard, dict]:
     """Return (storyboard, report). On any failure the fallback comes back, with the error in the report."""
@@ -181,9 +196,7 @@ def propose(photos: list[Path], meta: list[dict], fallback: Storyboard,
         if title.strip():
             raw["title"] = title.strip()  # the customer's own title always wins
         board = parse_storyboard(json.dumps(raw, ensure_ascii=False), len(photos))
-        if keep_order:  # hand-made order is the customer's call, not Claude's
-            rank = {shot.photo: n for n, shot in enumerate(fallback.shots)}
-            board.shots.sort(key=lambda shot: rank[shot.photo])
+        board.shots = _hybrid_order(board.shots, [s.photo for s in fallback.shots], keep_order)
         report["why"] = {str(s.get("photo")): s.get("why", "") for s in raw.get("shots", []) if isinstance(s, dict)}
         report["used"] = True
         return board, report
