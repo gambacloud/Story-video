@@ -25,6 +25,29 @@ API_URL = "https://api.anthropic.com/v1/messages"
 DEFAULT_MODEL = "claude-haiku-5-5"
 PREVIEW_PX = 512          # photos are sent small: enough to see, cheap in tokens
 
+# USD per million tokens: (input, output, long-prompt input, long-prompt output, long-prompt threshold).
+# From Anthropic's pricing page, December 2026. Override with AI_PRICE_IN / AI_PRICE_OUT if prices change.
+PRICES = {
+    "claude-haiku-5-5": (0.10, 0.50, 0.50, 2.50, 100_000),
+    "claude-sonnet-5-5": (2.00, 10.00, 2.00, 10.00, None),
+    "claude-opus-5-5": (4.00, 20.00, 4.00, 20.00, None),
+}
+
+
+def cost_usd(model: str, input_tokens: int | None, output_tokens: int | None) -> float | None:
+    if input_tokens is None or output_tokens is None:
+        return None
+    try:
+        p_in, p_out = float(os.environ["AI_PRICE_IN"]), float(os.environ["AI_PRICE_OUT"])
+    except (KeyError, ValueError):
+        if model not in PRICES:
+            return None
+        p_in, p_out, long_in, long_out, threshold = PRICES[model]
+        if threshold and input_tokens > threshold:
+            p_in, p_out = long_in, long_out
+    return round((input_tokens * p_in + output_tokens * p_out) / 1_000_000, 5)
+
+
 SYSTEM = f"""You are the editor of a short, emotional family story video made from the customer's photos.
 You do not render anything. You only write the storyboard as JSON.
 
@@ -152,6 +175,7 @@ def propose(photos: list[Path], meta: list[dict], fallback: Storyboard,
         body = response.json()
         usage = body.get("usage", {})
         report.update(input_tokens=usage.get("input_tokens"), output_tokens=usage.get("output_tokens"))
+        report["cost_usd"] = cost_usd(model, report["input_tokens"], report["output_tokens"])
         text = "".join(block.get("text", "") for block in body.get("content", []) if block.get("type") == "text")
         raw = json.loads(_first_json_object(text))
         if title.strip():
