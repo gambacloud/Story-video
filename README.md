@@ -28,7 +28,7 @@ Live app: `make-seret` on Heroku, auto-deploys on every push to `main`.
 
 ## Claude writes the storyboard
 
-Set `ANTHROPIC_API_KEY` as a Heroku config var. The page then shows a "tell us about the video" field, and Claude proposes the order, timing, motion, transitions, captions and title from the description and small previews of the photos. Optional `AI_MODEL` (default `claude-haiku-5-5`). Without the key, or if the call fails, the rules-based storyboard is used. Photos are sent to the Anthropic API for this step.
+Set `ANTHROPIC_API_KEY` as a Heroku config var. The page then shows a "tell us about the video" field, and Claude proposes the order, timing, motion, transitions, captions and title from the description and small previews of the photos. Optional `AI_MODEL` (default `claude-haiku-5-5`). Backup keys: `ANTHROPIC_API_KEY_1` … `ANTHROPIC_API_KEY_9`. When a key is out of credit, revoked or rate-limited, the next one is tried; a dead key is skipped for an hour. Without the key, or if the call fails, the rules-based storyboard is used. Photos are sent to the Anthropic API for this step.
 
 ## Debug panel
 

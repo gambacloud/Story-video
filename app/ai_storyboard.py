@@ -4,7 +4,8 @@ Claude only writes JSON in the storyboard's shape; parse_storyboard then makes
 it safe and the renderer executes it. Any failure falls back to the rules-based
 storyboard, so a missing key or a bad answer never blocks a video.
 
-Config vars: ANTHROPIC_API_KEY (off when unset), AI_MODEL (default Haiku).
+Config vars: ANTHROPIC_API_KEY, then ANTHROPIC_API_KEY_2 ... _9 as backups
+(off when none is set), AI_MODEL (default Haiku).
 """
 from __future__ import annotations
 
@@ -45,8 +46,32 @@ Rules:
 - "why": a few English words explaining your choice for that shot, for the developer."""
 
 
+KEY_NAMES = ["ANTHROPIC_API_KEY"] + [f"ANTHROPIC_API_KEY_{n}" for n in range(1, 10)]
+BENCH_SECONDS = 3600          # a key that failed for good is skipped for an hour
+_benched: dict[str, float] = {}   # key name -> until when (names only, never key values)
+
+
+def _keys() -> list[tuple[str, str]]:
+    """(config var name, key) in priority order, skipping keys benched recently."""
+    now = time.time()
+    found = [(name, os.environ.get(name, "").strip()) for name in KEY_NAMES]
+    return [(name, key) for name, key in found if key and _benched.get(name, 0) < now]
+
+
 def enabled() -> bool:
-    return bool(os.environ.get("ANTHROPIC_API_KEY", "").strip())
+    return any(os.environ.get(name, "").strip() for name in KEY_NAMES)
+
+
+def _move_on(response: httpx.Response) -> tuple[bool, bool]:
+    """(try the next key?, bench this key?) for a failed call."""
+    code, text = response.status_code, response.text.lower()
+    if code in (401, 403):                       # revoked, expired or not allowed
+        return True, True
+    if code == 400 and "credit" in text:         # "Your credit balance is too low"
+        return True, True
+    if code in (429, 500, 502, 503, 529):        # rate limit or overload: worth another key, not a bench
+        return True, False
+    return False, False                          # our request is wrong: another key won't help
 
 
 def _preview(path: Path) -> str:
@@ -100,14 +125,30 @@ def propose(photos: list[Path], meta: list[dict], fallback: Storyboard,
                             "text": f"Photo {shot.photo}: taken {taken}, {info.get('width')}x{info.get('height')}"})
             content.append({"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
                                                          "data": _preview(photos[shot.photo])}})
-        response = httpx.post(API_URL, timeout=90, headers={
-            "x-api-key": os.environ["ANTHROPIC_API_KEY"].strip(),
-            "anthropic-version": "2023-06-01",
-            "content-type": "application/json",
-        }, json={"model": model, "max_tokens": 4000, "system": SYSTEM,
-                 "messages": [{"role": "user", "content": content}]})
-        if response.status_code != 200:
-            raise RuntimeError(f"API {response.status_code}: {response.text[:300]}")
+        payload = {"model": model, "max_tokens": 4000, "system": SYSTEM,
+                   "messages": [{"role": "user", "content": content}]}
+        keys = _keys()
+        if not keys:
+            raise RuntimeError("all API keys are benched after recent failures")
+        attempts: list[str] = []
+        response = None
+        for name, key in keys:
+            response = httpx.post(API_URL, timeout=90, json=payload, headers={
+                "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json"})
+            if response.status_code == 200:
+                report["key"] = name
+                break
+            attempts.append(f"{name}: {response.status_code}")
+            next_key, bench = _move_on(response)
+            if bench:
+                _benched[name] = time.time() + BENCH_SECONDS
+            if not next_key:
+                break
+        if attempts:
+            report["failed_keys"] = attempts
+        if response is None or response.status_code != 200:
+            raise RuntimeError(f"API {response.status_code if response else '?'}: "
+                               f"{response.text[:300] if response else ''}")
         body = response.json()
         usage = body.get("usage", {})
         report.update(input_tokens=usage.get("input_tokens"), output_tokens=usage.get("output_tokens"))
