@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>סרטון סיפור מתמונות</title>
+<style>
+  :root { --ink:#1c1c1a; --muted:#5c5c57; --line:#d9d6cc; --accent:#0f5c63; --bg:#f7f6f2; }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin:0; background:var(--bg); color:var(--ink); font-family: system-ui, "Segoe UI", Arial, sans-serif; }
+  main { max-width: 640px; margin: 0 auto; padding: 32px 20px 64px; display:flex; flex-direction:column; gap:20px; }
+  h1 { margin:0; font-size: 30px; }
+  p.lead { margin:0; color:var(--muted); line-height:1.5; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:12px; padding:20px; display:flex; flex-direction:column; gap:14px; }
+  label { font-weight:600; font-size:15px; }
+  input[type=text] { width:100%; padding:12px; border:1px solid var(--line); border-radius:8px; font-size:16px; }
+  .drop { border:2px dashed var(--line); border-radius:10px; padding:24px; text-align:center; color:var(--muted); cursor:pointer; }
+  .drop:focus-within, .drop:hover { border-color:var(--accent); color:var(--accent); }
+  .grid { display:grid; grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); gap:8px; }
+  .thumb { position:relative; aspect-ratio: 3/4; border-radius:8px; overflow:hidden; border:1px solid var(--line); background:#eee; }
+  .thumb img { width:100%; height:100%; object-fit:cover; display:block; }
+  .thumb .n { position:absolute; top:4px; right:4px; background:rgba(0,0,0,.65); color:#fff; font-size:12px; padding:1px 6px; border-radius:99px; }
+  .thumb .ctl { position:absolute; bottom:0; inset-inline:0; display:flex; justify-content:space-between; background:rgba(0,0,0,.55); }
+  .thumb button { background:none; border:0; color:#fff; font-size:16px; min-width:44px; min-height:32px; cursor:pointer; }
+  .go { background:var(--accent); color:#fff; border:0; border-radius:10px; padding:14px; font-size:17px; font-weight:700; cursor:pointer; min-height:48px; }
+  .go:disabled { opacity:.5; cursor:default; }
+  .status { color:var(--muted); min-height:1.4em; }
+  .err { color:#a32d2d; }
+  video { width:100%; border-radius:10px; background:#000; }
+  a.dl { display:inline-block; text-align:center; padding:12px; border:1px solid var(--accent); color:var(--accent); border-radius:10px; text-decoration:none; font-weight:700; }
+</style>
+</head>
+<body>
+<main>
+  <div>
+    <h1>סרטון סיפור מתמונות</h1>
+    <p class="lead">בוחרים עד 30 תמונות, מסדרים, ומקבלים סרטון קצר עם תנועה עדינה ומעברים. כל תמונה כשתי שניות וחצי.</p>
+  </div>
+
+  <div class="card">
+    <label for="title">כותרת פתיחה (לא חובה)</label>
+    <input id="title" type="text" maxlength="60" placeholder="למשל: יום הולדת 40 לדנה">
+
+    <label class="drop" for="files">
+      בחירת תמונות
+      <input id="files" type="file" accept="image/jpeg,image/png,image/webp" multiple hidden>
+    </label>
+    <div id="grid" class="grid" aria-live="polite"></div>
+    <button id="go" class="go" disabled>צרו לי סרטון</button>
+    <div id="status" class="status" role="status"></div>
+  </div>
+
+  <div id="result" class="card" hidden>
+    <video id="video" controls playsinline></video>
+    <a id="dl" class="dl" href="#">הורדת הסרטון</a>
+  </div>
+</main>
+<script>
+const MAX = 30;
+let items = [];  // {file, url}
+const $ = (id) => document.getElementById(id);
+
+function draw() {
+  const grid = $("grid");
+  grid.replaceChildren();
+  items.forEach((it, i) => {
+    const d = document.createElement("div");
+    d.className = "thumb";
+    d.innerHTML = `<img alt="תמונה ${i + 1}"><span class="n">${i + 1}</span>
+      <div class="ctl"><button aria-label="הזזה קדימה">→</button><button aria-label="הסרה">✕</button><button aria-label="הזזה אחורה">←</button></div>`;
+    d.querySelector("img").src = it.url;
+    const [fwd, del, back] = d.querySelectorAll("button");
+    fwd.onclick = () => move(i, -1);
+    back.onclick = () => move(i, 1);
+    del.onclick = () => { URL.revokeObjectURL(items[i].url); items.splice(i, 1); draw(); };
+    grid.appendChild(d);
+  });
+  $("go").disabled = items.length === 0;
+  $("go").textContent = items.length ? `צרו לי סרטון (${items.length} תמונות)` : "צרו לי סרטון";
+}
+function move(i, step) {
+  const j = i + step;
+  if (j < 0 || j >= items.length) return;
+  [items[i], items[j]] = [items[j], items[i]];
+  draw();
+}
+$("files").onchange = (e) => {
+  const picked = [...e.target.files].sort((a, b) => a.lastModified - b.lastModified);
+  for (const f of picked) {
+    if (items.length >= MAX) { $("status").textContent = `עד ${MAX} תמונות`; break; }
+    items.push({ file: f, url: URL.createObjectURL(f) });
+  }
+  e.target.value = "";
+  draw();
+};
+
+$("go").onclick = async () => {
+  $("go").disabled = true;
+  $("result").hidden = true;
+  $("status").className = "status";
+  $("status").textContent = "מעלה תמונות…";
+  const form = new FormData();
+  form.append("title", $("title").value);
+  items.forEach((it) => form.append("photos", it.file));
+  try {
+    const res = await fetch("/api/jobs", { method: "POST", body: form });
+    const body = await res.json();
+    if (!res.ok) throw new Error(body.detail || "ההעלאה נכשלה");
+    poll(body.id);
+  } catch (err) { fail(err.message); }
+};
+
+async function poll(id) {
+  try {
+    const res = await fetch(`/api/jobs/${id}`);
+    const job = await res.json();
+    if (!res.ok) throw new Error(job.detail || "שגיאה");
+    $("status").textContent = job.message;
+    if (job.status === "done") {
+      $("video").src = `/api/jobs/${id}/video`;
+      $("dl").href = `/api/jobs/${id}/video?download=true`;
+      $("result").hidden = false;
+      $("go").disabled = false;
+      return;
+    }
+    if (job.status === "error") throw new Error(job.message);
+    setTimeout(() => poll(id), 2000);
+  } catch (err) { fail(err.message); }
+}
+function fail(msg) {
+  $("status").className = "status err";
+  $("status").textContent = msg;
+  $("go").disabled = items.length === 0;
+}
+</script>
+</body>
+</html>
