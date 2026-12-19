@@ -13,6 +13,9 @@ Open http://127.0.0.1:8000.
 
 ## Deploy to Heroku
 
+Live app: `make-seret` on Heroku, auto-deploys on every push to `main`.
+
+
 1. Create an app: `heroku create story-video` (or in the dashboard).
 2. Deploy tab › GitHub › connect this repo › Enable Automatic Deploys.
 3. That's it. ffmpeg comes from the `imageio-ffmpeg` package, so no buildpack is needed.
