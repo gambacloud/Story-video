@@ -12,7 +12,7 @@ from pathlib import Path
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse
 
-from . import ai_storyboard, photo_meta
+from . import ai_storyboard, animate, photo_meta
 from .render import render
 from .version import NOTE, VERSION
 from .storyboard import MOODS, default_storyboard, parse_storyboard
@@ -52,7 +52,8 @@ def _run(jid: str, photos: list[Path], board, music: Path | None, ai: dict | Non
             if ai:  # Claude proposes the storyboard; rules-based board is the fallback
                 job["message"] = "כותבים תסריט לסרטון"
                 board, report = ai_storyboard.propose(photos, ai["meta"], board, ai["description"],
-                                                      ai["title"], keep_order=ai["keep_order"])
+                                                      ai["title"], keep_order=ai["keep_order"],
+                                                      animate_max=ai["animate_max"])
                 job["storyboard"] = board.to_json()
                 if "debug" in job:
                     job["debug"]["ai"] = report
@@ -60,7 +61,23 @@ def _run(jid: str, photos: list[Path], board, music: Path | None, ai: dict | Non
                 started = time.time()
             def progress(msg: str) -> None:
                 job["message"] = msg
-            render(photos, JOBS_DIR / jid / "story.mp4", board, music=music, progress=progress)
+            make_clips = None
+            if ai and ai["animate_max"]:
+                def make_clips(stills, work):
+                    clips, clip_reports = animate.animate(board, stills, work)
+                    if "debug" in job:
+                        job["debug"]["animation"] = clip_reports
+                    return clips
+            try:
+                render(photos, JOBS_DIR / jid / "story.mp4", board, music=music, progress=progress,
+                       make_clips=make_clips)
+            except Exception:
+                if make_clips is None:
+                    raise
+                # A clip that ffmpeg can't use must not cost the customer the video: render without clips.
+                if "debug" in job:
+                    job["debug"]["animation_render_failed"] = True
+                render(photos, JOBS_DIR / jid / "story.mp4", board, music=music, progress=progress)
             job["status"] = "done"
             job["message"] = "מוכן"
             if "debug" in job:
@@ -84,6 +101,7 @@ def index() -> str:
 async def create_job(photos: list[UploadFile] = File(...), title: str = Form(""),
                      mood: str = Form("neutral"), storyboard: str = Form(""),
                      order: str = Form("taken"), description: str = Form(""),
+                     consent: str = Form(""),
                      music: UploadFile | None = File(None)) -> dict:
     _cleanup()
     if not 1 <= len(photos) <= MAX_PHOTOS:
@@ -127,8 +145,10 @@ async def create_job(photos: list[UploadFile] = File(...), title: str = Form("")
     # Claude plans only when it's configured and the customer didn't send a finished storyboard.
     ai = None
     if ai_storyboard.enabled() and not storyboard.strip():
+        # Photos go to the animation service only with the customer's explicit consent.
+        may_animate = animate.enabled() and consent == "yes"
         ai = {"meta": meta, "description": description[:500], "title": title[:60],
-              "keep_order": order == "manual"}
+              "keep_order": order == "manual", "animate_max": animate.max_clips() if may_animate else 0}
     threading.Thread(target=_run, args=(jid, saved, board, track, ai), daemon=True).start()
     return {"id": jid, "storyboard": board.to_json()}
 
@@ -180,11 +200,15 @@ def job_video(jid: str, download: bool = False) -> FileResponse:
 
 @app.get("/api/config")
 def config() -> dict:
-    info = {"debug": DEBUG, "ai": ai_storyboard.enabled(), "version": VERSION}
+    info = {"debug": DEBUG, "ai": ai_storyboard.enabled(), "version": VERSION,
+            "animate": ai_storyboard.enabled() and animate.enabled()}
     if DEBUG:  # names of the key config vars found (never the values), and what's in this build
         info["ai_keys"] = [name for name, _ in ai_storyboard._keys()]
         info["ai_model"] = ai_storyboard.os.environ.get("AI_MODEL", "").strip() or ai_storyboard.DEFAULT_MODEL
         info["note"] = NOTE
+        if info["animate"]:
+            info["animate_model"] = animate.model()
+            info["animate_max"] = animate.max_clips()
     return info
 
 

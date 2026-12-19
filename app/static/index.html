@@ -18,6 +18,8 @@
   .chips { display:flex; flex-wrap:wrap; gap:8px; margin-top:-4px; }
   .chip { border:1px solid var(--line); background:#fff; color:var(--ink); border-radius:999px; padding:8px 14px; min-height:40px; font-size:14px; cursor:pointer; font-family:inherit; }
   .chip:hover, .chip:focus-visible { border-color:var(--accent); color:var(--accent); }
+  .consent { display:flex; gap:10px; align-items:flex-start; font-weight:400; font-size:14px; line-height:1.5; min-height:44px; }
+  .consent input { width:22px; height:22px; margin-top:2px; flex:none; }
   #storyBox { display:flex; flex-direction:column; gap:14px; }
   input[type=text], select { width:100%; padding:12px; border:1px solid var(--line); border-radius:8px; font-size:16px; background:#fff; }
   input[type=file]#music { font-size:15px; }
@@ -75,6 +77,11 @@
       <p class="hint">את התאריכים אנחנו לוקחים מהתמונות. כתבו מה שאין בהן: לאן, מי, ולמה.</p>
     </div>
 
+    <label id="consentBox" class="consent" hidden>
+      <input id="consent" type="checkbox">
+      <span>להנפיש 2 תמונות עם AI (לוקח עוד כמה דקות). אני מאשר/ת לשלוח את התמונות לשירות הנפשה חיצוני, fal.ai.</span>
+    </label>
+
     <label for="mood">אווירה</label>
     <select id="mood">
       <option value="neutral">טבעי</option>
@@ -117,8 +124,10 @@ fetch("/api/config").then((r) => r.json()).then((c) => {
   CONFIG = c;
   DEBUG = !!c.debug;
   $("storyBox").hidden = !c.ai;
+  $("consentBox").hidden = !c.animate;
   $("ver").textContent = c.debug
     ? `v${c.version} · ${c.note} · AI: ${c.ai ? c.ai_model + " (" + c.ai_keys.join(", ") + ")" : "off, no ANTHROPIC_API_KEY"}`
+      + ` · animate: ${c.animate ? c.animate_model + " ×" + c.animate_max : "off"}`
     : `v${c.version}`;
 }).catch(() => {});
 let items = [];  // {file, url}
@@ -183,6 +192,7 @@ $("go").onclick = async () => {
   form.append("mood", $("mood").value);
   form.append("order", manualOrder ? "manual" : "taken");
   form.append("description", $("description").value);
+  if ($("consent").checked) form.append("consent", "yes");
   if ($("music").files[0]) form.append("music", $("music").files[0]);
   items.forEach((it) => form.append("photos", it.file));
   try {
@@ -242,9 +252,15 @@ function showDebug(d) {
     if (d.storyboard.closing) lines.push(`סיום: "${d.storyboard.closing}" על תמונה ${d.storyboard.shots.at(-1).photo + 1}`);
     d.storyboard.shots.forEach((x) => {
       const why = d.ai.why?.[String(x.photo)] ?? "";
-      lines.push(`תמונה ${x.photo + 1}: ${x.seconds} שנ׳ · ${x.motion} · ${x.transition}${x.caption ? " · \"" + x.caption + "\"" : ""}${why ? " · " + L(why) : ""}`);
+      lines.push(`תמונה ${x.photo + 1}: ${x.seconds} שנ׳ · ${x.motion} · ${x.transition}${x.caption ? " · \"" + x.caption + "\"" : ""}${x.animate ? " · מונפשת" : ""}${why ? " · " + L(why) : ""}`);
     });
   }
+  (d.animation ?? []).forEach((a) => {
+    lines.push(a.ok
+      ? `הנפשה, תמונה ${a.photo + 1}: ${a.seconds} שניות · עלות ${L(a.cost_usd == null ? "?" : "$" + a.cost_usd)} · ${L(a.key ?? "")}`
+      : `הנפשה, תמונה ${a.photo + 1}: נכשלה, זום רגיל (${L(a.error ?? "")})`);
+    lines.push(`  ${L(a.prompt)}`);
+  });
   if (d.render_seconds !== undefined) lines.push(`זמן רינדור: ${d.render_seconds} שניות · גודל סרטון: ${L(d.video_kb + "KB")}`);
   $("debugSum").replaceChildren(...lines.map((t) => { const p = document.createElement("div"); p.textContent = t; return p; }));
   const rows = d.photos.map((p, i) => {

@@ -121,8 +121,13 @@ def _motion(kind: str, frames: int) -> str:
     return f"zoompan=z='{z}':x='{x}':y='{centre_y}':d={frames}:s={W}x{H}:fps={FPS}"
 
 
+ClipMaker = Callable[[dict[int, Path], Path], dict[int, Path]]
+
+
 def render(photos: list[Path], out: Path, storyboard: Storyboard, music: Path | None = None,
-           progress: Callable[[str], None] = lambda _: None) -> Path:
+           progress: Callable[[str], None] = lambda _: None,
+           make_clips: ClipMaker | None = None) -> Path:
+    """make_clips(stills by shot position, work dir) -> clips by shot position, for animated shots."""
     work = out.parent / "frames"
     work.mkdir(parents=True, exist_ok=True)
     grade = GRADES.get(storyboard.mood, "")
@@ -150,6 +155,11 @@ def render(photos: list[Path], out: Path, storyboard: Storyboard, music: Path | 
             caption_layer(shot.caption.strip(), layer)
         plan.append((still, layer, shot))
 
+    clips: dict[int, Path] = {}
+    if make_clips and any(shot.animate for _, _, shot in plan):
+        progress(f"מנפישים {sum(s.animate for _, _, s in plan)} תמונות, זה לוקח כמה דקות")
+        clips = make_clips({i: still for i, (still, _, _) in enumerate(plan)}, work)
+
     # One small ffmpeg run per shot keeps memory flat (a single graph with all
     # photos buffers every later input and needs gigabytes). Segment i holds
     # shot i plus the transition into shot i+1; segment i+1 then skips the part
@@ -172,13 +182,27 @@ def render(photos: list[Path], out: Path, storyboard: Storyboard, music: Path | 
             count += 1
             return count - 1
 
-        def chain(still_path: Path, layer_path: Path | None, s: Shot, label: str, keep: float | None = None) -> str:
+        def add_video(path: Path) -> int:
+            nonlocal count
+            inputs.extend(["-i", str(path)])
+            count += 1
+            return count - 1
+
+        def chain(still_path: Path, layer_path: Path | None, s: Shot, label: str, keep: float | None = None,
+                  video: Path | None = None) -> str:
             # keep: only the first `keep` seconds are needed (the next shot inside a
             # transition). Cutting it short stops ffmpeg queueing frames it never uses.
             clip = s.seconds + FADE
-            src = add(still_path, clip)
-            cut = f",trim=duration={keep}" if keep else ""
-            graph = f"[{src}:v]{_motion(s.motion, int(round(clip * FPS)))}{cut},format=yuv420p,setsar=1{grade}"
+            if video is not None:  # an AI clip replaces the zoom; hold its last frame if it runs short
+                src = add_video(video)
+                graph = (f"[{src}:v]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},"
+                         f"fps={FPS},setsar=1,tpad=stop_mode=clone:stop_duration=8,"
+                         f"trim=duration={keep or clip},setpts=PTS-STARTPTS,fps={FPS},settb=1/{FPS},"
+                         f"format=yuv420p{grade}")  # tpad/trim drop the frame rate; xfade needs it back
+            else:
+                src = add(still_path, clip)
+                cut = f",trim=duration={keep}" if keep else ""
+                graph = f"[{src}:v]{_motion(s.motion, int(round(clip * FPS)))}{cut},format=yuv420p,setsar=1{grade}"
             if layer_path is None:
                 return f"{graph}[{label}]"
             # One still frame, not a looped stream: a looped caption runs ahead of the
@@ -188,10 +212,10 @@ def render(photos: list[Path], out: Path, storyboard: Storyboard, music: Path | 
 
         start = 0.0 if i == 0 else FADE
         length = shot.seconds + FADE - start
-        parts = [chain(still, layer, shot, "a")]
+        parts = [chain(still, layer, shot, "a", video=clips.get(i))]
         if i + 1 < len(plan):
             nxt_still, nxt_layer, nxt = plan[i + 1]
-            parts.append(chain(nxt_still, nxt_layer, nxt, "b", keep=FADE))
+            parts.append(chain(nxt_still, nxt_layer, nxt, "b", keep=FADE, video=clips.get(i + 1)))
             parts.append(f"[a][b]xfade=transition={shot.transition}:duration={FADE}:offset={shot.seconds}[x]")
             parts.append(f"[x]trim=start={start}:duration={length:.3f},setpts=PTS-STARTPTS[v]")
         else:

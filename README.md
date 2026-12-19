@@ -30,6 +30,10 @@ Live app: `make-seret` on Heroku, auto-deploys on every push to `main`.
 
 Set `ANTHROPIC_API_KEY` as a Heroku config var. The page then shows a "tell us about the video" field, and Claude proposes the order, timing, motion, transitions, captions and title from the description and small previews of the photos. Optional `AI_MODEL` (default `claude-haiku-5-5`). Backup keys: `ANTHROPIC_API_KEY_1` … `ANTHROPIC_API_KEY_9`. When a key is out of credit, revoked or rate-limited, the next one is tried; a dead key is skipped for an hour. Without the key, or if the call fails, the rules-based storyboard is used. Photos are sent to the Anthropic API for this step.
 
+## AI animation
+
+Set `FAL_KEY` (backups `FAL_KEY_1` … `_9`). The page then shows a consent box; when ticked, Claude picks up to `AI_ANIMATE_MAX` photos (default 2) and writes a motion prompt for each, and fal turns them into 5-second clips that replace the zoom. `FAL_MODEL` picks the model (default `minimax/h3-max-turbo/image-to-video`; also `minimax/h3-max/image-to-video`, `fal-ai/kling-video/o3/pro/image-to-video`). `FAL_PRICE_PER_SEC` overrides the price used for the cost shown in the debug panel. If a clip fails, that photo keeps its zoom.
+
 ## Debug panel
 
 Set the Heroku config var `SHOW_DEBUG=true` (Settings › Reveal Config Vars) to show a collapsible "technical info" panel under each job: EXIF date, GPS and camera per photo, a summary, and render time. Remove the var to hide it. No redeploy needed: changing a config var restarts the dyno.

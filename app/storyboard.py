@@ -15,7 +15,7 @@ TRANSITIONS = ("fade", "dissolve", "slideleft", "slideright", "wipeleft", "circl
 MOODS = ("neutral", "nostalgic", "joyful")
 
 MIN_SECONDS, MAX_SECONDS, DEFAULT_SECONDS = 1.5, 6.0, 2.5
-MAX_CAPTION, MAX_TITLE, MAX_CLOSING = 40, 60, 50
+MAX_CAPTION, MAX_TITLE, MAX_CLOSING, MAX_PROMPT = 40, 60, 50, 300
 
 
 @dataclass
@@ -25,6 +25,8 @@ class Shot:
     motion: str = "zoom_in"
     transition: str = "fade"        # into the next shot; ignored on the last one
     caption: str = ""
+    animate: bool = False           # bring this photo to life with an AI video model
+    prompt: str = ""                # English motion prompt for that model
 
 
 @dataclass
@@ -82,6 +84,8 @@ def parse_storyboard(raw: str, photo_count: int) -> Storyboard:
             motion=item.get("motion") if item.get("motion") in MOTIONS else "zoom_in",
             transition=item.get("transition") if item.get("transition") in TRANSITIONS else "fade",
             caption=str(item.get("caption", ""))[:MAX_CAPTION],
+            animate=item.get("animate") is True and bool(str(item.get("prompt", "")).strip()),
+            prompt=str(item.get("prompt", "")).strip()[:MAX_PROMPT],
         ))
     for photo in range(photo_count):
         if photo not in seen:

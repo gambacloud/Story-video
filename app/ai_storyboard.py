@@ -54,7 +54,8 @@ You do not render anything. You only write the storyboard as JSON.
 Return exactly one JSON object and nothing else:
 {{"title": str, "closing": str, "mood": one of {list(MOODS)},
   "shots": [{{"photo": int, "seconds": number, "motion": one of {list(MOTIONS)},
-             "transition": one of {list(TRANSITIONS)}, "caption": str, "why": str}}]}}
+             "transition": one of {list(TRANSITIONS)}, "caption": str,
+             "animate": bool, "prompt": str, "why": str}}]}}
 
 Rules:
 - Use every photo exactly once. "photo" is the photo's number as given.
@@ -72,6 +73,12 @@ Rules:
 - Motion: pan_left or pan_right for wide landscapes and groups; zoom_in for faces and details; zoom_out for opening a scene; static rarely.
 - Transitions: mostly fade or dissolve. Use at most two others in the whole video, at turning points (a new day, a new place).
 - Mood: nostalgic for roots, memorial and family-history stories; joyful for celebrations; neutral otherwise.
+- Animate: you will be told how many photos may be brought to life with an AI video model (it may be zero).
+  Pick the ones where gentle motion adds the most feeling: one to three people, water, sky, wind, a face that can smile or turn.
+  Avoid large groups, small faces, text or signs, and busy crowds: those distort.
+  For each, "prompt" is one English sentence describing subtle, realistic motion and camera, for example
+  "the mother turns slightly toward the camera and smiles, a light breeze moves her hair, slow push-in".
+  Never add people, objects or text, never change faces or clothes. Other shots: "animate": false, "prompt": "".
 - "why": a few English words explaining your choice for that shot, for the developer."""
 
 
@@ -135,6 +142,17 @@ def _first_json_object(text: str) -> str:
     raise ValueError("unfinished JSON in the answer")
 
 
+def _cap_animation(board: Storyboard, limit: int) -> None:
+    """At most `limit` animated shots (cost is per clip), and enough screen time for a clip."""
+    kept = 0
+    for shot in board.shots:
+        if shot.animate and kept < limit:
+            kept += 1
+            shot.seconds = min(max(shot.seconds, 3.5), 4.5)  # a 5 s clip covers the shot and its fade
+        else:
+            shot.animate, shot.prompt = False, ""
+
+
 def _hybrid_order(shots: list, given: list[int], keep_order: bool) -> list:
     """Enforce the order rule whatever Claude returned: the given order (by date
     taken, or by hand), except one opening and one closing photo of Claude's choice.
@@ -149,7 +167,8 @@ def _hybrid_order(shots: list, given: list[int], keep_order: bool) -> list:
 
 
 def propose(photos: list[Path], meta: list[dict], fallback: Storyboard,
-            description: str, title: str, keep_order: bool = False) -> tuple[Storyboard, dict]:
+            description: str, title: str, keep_order: bool = False,
+            animate_max: int = 0) -> tuple[Storyboard, dict]:
     """Return (storyboard, report). On any failure the fallback comes back, with the error in the report."""
     model = os.environ.get("AI_MODEL", "").strip() or DEFAULT_MODEL
     report: dict = {"model": model}
@@ -159,6 +178,7 @@ def propose(photos: list[Path], meta: list[dict], fallback: Storyboard,
             f"Customer's description: {description.strip() or '(none)'}\n"
             f"Customer's title: {title.strip() or '(none, write one)'}\n"
             + ("The customer arranged the order by hand: keep it exactly.\n" if keep_order else "")
+            + f"Photos you may animate: {animate_max}.\n"
             + "Photos follow in the suggested order. Each is introduced by its number, date taken and size.")}]
         for shot in fallback.shots:
             info = meta[shot.photo]
@@ -199,8 +219,12 @@ def propose(photos: list[Path], meta: list[dict], fallback: Storyboard,
         raw = json.loads(_first_json_object(text))
         if title.strip():
             raw["title"] = title.strip()  # the customer's own title always wins
+        if animate_max:
+            report["animate_prompts"] = {str(x.get("photo")): x.get("prompt", "") for x in raw.get("shots", [])
+                                         if isinstance(x, dict) and x.get("animate")}
         board = parse_storyboard(json.dumps(raw, ensure_ascii=False), len(photos))
         board.shots = _hybrid_order(board.shots, [s.photo for s in fallback.shots], keep_order)
+        _cap_animation(board, animate_max)
         report["why"] = {str(s.get("photo")): s.get("why", "") for s in raw.get("shots", []) if isinstance(s, dict)}
         report["used"] = True
         return board, report

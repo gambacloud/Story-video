@@ -1,0 +1,158 @@
+"""Bring chosen photos to life with an image-to-video model on fal.
+
+The storyboard marks which shots to animate and how (shot.animate, shot.prompt).
+This module turns each into a short clip; the renderer uses a clip in place of
+the zoom for that shot. Any failure leaves that shot on its normal zoom.
+
+Config vars: FAL_KEY, then FAL_KEY_1 ... _9 as backups (off when none is set),
+FAL_MODEL (default MiniMax H3 Max Turbo), AI_ANIMATE_MAX (default 2),
+FAL_PRICE_PER_SEC to override the price table.
+"""
+from __future__ import annotations
+
+import base64
+import io
+import os
+import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import httpx
+from PIL import Image
+
+from .storyboard import Storyboard
+
+QUEUE = "https://queue.fal.run"
+DEFAULT_MODEL = "minimax/h3-max-turbo/image-to-video"
+CLIP_SECONDS = 5
+POLL_EVERY, GIVE_UP_AFTER = 4, 420   # seconds; a clip usually takes one to three minutes
+
+# USD per second of output, from fal.ai/pricing (December 2026).
+PRICES = {
+    "minimax/h3-max-turbo/image-to-video": 0.04,
+    "minimax/h3-max/image-to-video": 0.08,
+    "fal-ai/kling-video/o3/pro/image-to-video": 0.11,
+    "xai/grok-imagine-video/image-to-video": 0.07,
+}
+
+KEY_NAMES = ["FAL_KEY"] + [f"FAL_KEY_{n}" for n in range(1, 10)]
+BENCH_SECONDS = 3600
+_benched: dict[str, float] = {}
+
+
+def enabled() -> bool:
+    return any(os.environ.get(name, "").strip() for name in KEY_NAMES)
+
+
+def model() -> str:
+    return os.environ.get("FAL_MODEL", "").strip() or DEFAULT_MODEL
+
+
+def max_clips() -> int:
+    try:
+        return max(0, min(int(os.environ.get("AI_ANIMATE_MAX", "2")), 6))
+    except ValueError:
+        return 2
+
+
+def _keys() -> list[tuple[str, str]]:
+    now = time.time()
+    found = [(name, os.environ.get(name, "").strip()) for name in KEY_NAMES]
+    return [(name, key) for name, key in found if key and _benched.get(name, 0) < now]
+
+
+def _price(model_id: str) -> float | None:
+    try:
+        return float(os.environ["FAL_PRICE_PER_SEC"])
+    except (KeyError, ValueError):
+        return PRICES.get(model_id)
+
+
+def _inputs(model_id: str, prompt: str, image: str) -> dict:
+    """Each model family names its fields a little differently."""
+    if model_id.startswith("minimax/"):
+        return {"prompt": prompt, "image_url": image, "duration": CLIP_SECONDS,
+                "resolution": "768P", "prompt_expansion_mode": "balanced"}
+    if "kling-video" in model_id:
+        return {"prompt": prompt, "image_url": image, "duration": str(CLIP_SECONDS), "generate_audio": False}
+    return {"prompt": prompt, "image_url": image, "duration": CLIP_SECONDS}
+
+
+def _data_uri(still: Path) -> str:
+    """The prepared 9:16 still, at output size, so the clip comes back 9:16."""
+    img = Image.open(still).convert("RGB")
+    img.thumbnail((720, 1280))
+    buf = io.BytesIO()
+    img.save(buf, "JPEG", quality=88)
+    return "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode()
+
+
+def _submit(model_id: str, body: dict, report: dict) -> tuple[dict, str]:
+    """Submit with key failover. Returns (submit response, key)."""
+    failed: list[str] = []
+    for name, key in _keys():
+        r = httpx.post(f"{QUEUE}/{model_id}", json=body, timeout=60,
+                       headers={"Authorization": f"Key {key}", "Content-Type": "application/json"})
+        if r.status_code in (200, 201, 202):
+            report["key"] = name
+            if failed:
+                report["failed_keys"] = failed
+            return r.json(), key
+        failed.append(f"{name}: {r.status_code}")
+        if r.status_code in (401, 402, 403):          # bad key or no balance: skip it for a while
+            _benched[name] = time.time() + BENCH_SECONDS
+        elif r.status_code not in (429, 500, 502, 503, 504):
+            break                                      # the request itself is wrong
+    report["failed_keys"] = failed
+    raise RuntimeError("no fal key accepted the request: " + ", ".join(failed) if failed else "no fal key")
+
+
+def _one(still: Path, prompt: str, out: Path, model_id: str) -> dict:
+    report: dict = {"prompt": prompt}
+    started = time.time()
+    try:
+        job, key = _submit(model_id, _inputs(model_id, prompt, _data_uri(still)), report)
+        auth = {"Authorization": f"Key {key}"}
+        while True:
+            if time.time() - started > GIVE_UP_AFTER:
+                raise TimeoutError(f"no clip after {GIVE_UP_AFTER} s")
+            status = httpx.get(job["status_url"], headers=auth, timeout=30).json()
+            if status.get("status") == "COMPLETED":
+                if status.get("error"):
+                    raise RuntimeError(f"{status.get('error_type', 'error')}: {str(status['error'])[:200]}")
+                break
+            time.sleep(POLL_EVERY)
+        result = httpx.get(job["response_url"], headers=auth, timeout=60).json()
+        url = (result.get("video") or {}).get("url")
+        if not url:
+            raise RuntimeError("no video in the result")
+        video = httpx.get(url, timeout=120, follow_redirects=True)
+        video.raise_for_status()
+        out.write_bytes(video.content)
+        price = _price(model_id)
+        report.update(ok=True, cost_usd=round(price * CLIP_SECONDS, 3) if price is not None else None)
+    except Exception as exc:  # this shot falls back to its zoom
+        report.update(ok=False, error=f"{type(exc).__name__}: {str(exc)[:300]}")
+    report["seconds"] = round(time.time() - started, 1)
+    return report
+
+
+def animate(board: Storyboard, stills: dict[int, Path], work: Path) -> tuple[dict[int, Path], list[dict]]:
+    """Animate the marked shots in parallel. stills: shot position -> prepared 9:16 still.
+    Returns (shot position -> clip path for the ones that worked, a report per clip)."""
+    model_id = model()
+    wanted = [(i, shot) for i, shot in enumerate(board.shots) if shot.animate and i in stills]
+    if not wanted:
+        return {}, []
+    with ThreadPoolExecutor(max_workers=len(wanted)) as pool:
+        futures = {i: pool.submit(_one, stills[i], shot.prompt, work / f"clip_{i:03d}.mp4", model_id)
+                   for i, shot in wanted}
+    clips: dict[int, Path] = {}
+    reports: list[dict] = []
+    for i, shot in wanted:
+        rep = futures[i].result()
+        rep.update(photo=shot.photo, model=model_id)
+        reports.append(rep)
+        if rep.get("ok"):
+            clips[i] = work / f"clip_{i:03d}.mp4"
+    return clips, reports
