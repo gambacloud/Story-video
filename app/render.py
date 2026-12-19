@@ -7,13 +7,14 @@ from __future__ import annotations
 
 import os
 import subprocess
+from dataclasses import replace
 from pathlib import Path
 from typing import Callable
 
 from bidi.algorithm import get_display
 from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps
 
-from .storyboard import DEFAULT_SECONDS, Shot, Storyboard
+from .storyboard import Shot, Storyboard
 
 W, H = 720, 1280          # output size (9:16, fits WhatsApp / stories)
 FPS = 30
@@ -68,19 +69,24 @@ def prepare_photo(src: Path, dst: Path) -> None:
     bg.save(dst, quality=90)
 
 
-def title_card(text: str, dst: Path) -> None:
-    cw, ch = W * WORK_SCALE, H * WORK_SCALE
-    img = Image.new("RGB", (cw, ch), (18, 18, 20))
+def headline_layer(text: str, dst: Path, size: int = 64) -> None:
+    """Opening title or closing line over a photo: large text on a soft dark band, lower third."""
+    img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     draw = ImageDraw.Draw(img)
-    font = _font(120)
-    lines = _wrap(text, font, cw * 0.82, draw)
-    gap = 162
-    y = (ch - gap * len(lines)) // 2
-    for ln in lines:
+    font = _font(size)
+    lines = _wrap(text, font, W * 0.84, draw)
+    gap = int(size * 1.3)
+    block = gap * len(lines)
+    top = int(H * 0.62) - block // 2
+    for y in range(top - 120, top + block + 120):  # band fades in and out vertically
+        edge = min(y - (top - 120), (top + block + 120) - y)
+        alpha = int(150 * min(edge / 90, 1))
+        draw.line([(0, y), (W, y)], fill=(0, 0, 0, alpha))
+    for i, ln in enumerate(lines):
         shown = get_display(ln)
-        draw.text(((cw - draw.textlength(shown, font=font)) // 2, y), shown, font=font, fill=(245, 243, 238))
-        y += gap
-    img.save(dst, quality=92)
+        draw.text(((W - draw.textlength(shown, font=font)) // 2, top + i * gap), shown,
+                  font=font, fill=(250, 248, 242, 255))
+    img.save(dst)
 
 
 def caption_layer(text: str, dst: Path) -> None:
@@ -122,17 +128,24 @@ def render(photos: list[Path], out: Path, storyboard: Storyboard, music: Path | 
     grade = GRADES.get(storyboard.mood, "")
 
     # Resolve the storyboard into concrete shots: (still image, caption layer or None, Shot).
+    # The title sits over the opening photo and the closing line over the last one:
+    # no separate black cards. Those two shots get a little more time to be read.
     plan: list[tuple[Path, Path | None, Shot]] = []
-    if storyboard.title.strip():
-        still = work / "title.jpg"
-        title_card(storyboard.title.strip(), still)
-        plan.append((still, None, Shot(photo=-1, seconds=DEFAULT_SECONDS, motion="zoom_in")))
-    for n, shot in enumerate(storyboard.shots, 1):
-        progress(f"מכין תמונה {n} מתוך {len(storyboard.shots)}")
+    shots = storyboard.shots
+    for n, shot in enumerate(shots, 1):
+        progress(f"מכין תמונה {n} מתוך {len(shots)}")
         still = work / f"shot_{n:03d}.jpg"
         prepare_photo(photos[shot.photo], still)
         layer = None
-        if shot.caption.strip():
+        if n == 1 and storyboard.title.strip():
+            layer = work / "title.png"
+            headline_layer(storyboard.title.strip(), layer, size=64)
+            shot = replace(shot, seconds=max(shot.seconds, 3.5))
+        elif n == len(shots) and storyboard.closing.strip():
+            layer = work / "closing.png"
+            headline_layer(storyboard.closing.strip(), layer, size=52)
+            shot = replace(shot, seconds=max(shot.seconds, 4.0))
+        elif shot.caption.strip():
             layer = work / f"caption_{n:03d}.png"
             caption_layer(shot.caption.strip(), layer)
         plan.append((still, layer, shot))

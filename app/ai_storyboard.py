@@ -52,7 +52,7 @@ SYSTEM = f"""You are the editor of a short, emotional family story video made fr
 You do not render anything. You only write the storyboard as JSON.
 
 Return exactly one JSON object and nothing else:
-{{"title": str, "mood": one of {list(MOODS)},
+{{"title": str, "closing": str, "mood": one of {list(MOODS)},
   "shots": [{{"photo": int, "seconds": number, "motion": one of {list(MOTIONS)},
              "transition": one of {list(TRANSITIONS)}, "caption": str, "why": str}}]}}
 
@@ -62,6 +62,10 @@ Rules:
   and ONE photo to the very end as the closing (for example the strongest portrait as the last image), when that tells
   the story better. Every other photo stays in its original order.
 - Title: Hebrew, at most 40 characters, warm and simple. If the customer gave a title, use it exactly as written.
+- The title is shown over the opening photo and "closing" over the closing photo. Choose those two photos with that in mind
+  (calm areas for text help; the closing photo should feel like an ending).
+- Closing: Hebrew, at most 40 characters, a warm last line in the family's voice (for example "בדרך הביתה, ביחד").
+  It may draw only on the description and what is visible; no names, dates or places that weren't given. May be empty.
 - Captions: Hebrew, at most 30 characters, on at most one shot in three, only where they add something (a place, a moment, a person's role such as "אמא").
   Never invent facts. Name a place only if the customer's description names it or it is an unmistakable world-famous landmark. When unsure, leave the caption empty.
 - Seconds: 2 to 4. Give strong, emotional photos more time; give near-duplicates less.

@@ -238,7 +238,8 @@ function showDebug(d) {
       ? `תסריט: ${L(d.ai.model)} · ${L(d.ai.key)} · ${d.ai.seconds} שניות · ${L(d.ai.input_tokens + "/" + d.ai.output_tokens)} טוקנים · עלות ${L(d.ai.cost_usd == null ? "?" : "$" + d.ai.cost_usd)}`
       : `תסריט: לפי כללים (${L(d.ai.error ?? "")})`);
     if (d.ai.failed_keys) lines.push(`מפתחות שנכשלו: ${L(d.ai.failed_keys.join(", "))}`);
-    if (d.storyboard.title) lines.push(`כותרת: ${d.storyboard.title}`);
+    if (d.storyboard.title) lines.push(`פתיחה: "${d.storyboard.title}" על תמונה ${d.storyboard.shots[0].photo + 1}`);
+    if (d.storyboard.closing) lines.push(`סיום: "${d.storyboard.closing}" על תמונה ${d.storyboard.shots.at(-1).photo + 1}`);
     d.storyboard.shots.forEach((x) => {
       const why = d.ai.why?.[String(x.photo)] ?? "";
       lines.push(`תמונה ${x.photo + 1}: ${x.seconds} שנ׳ · ${x.motion} · ${x.transition}${x.caption ? " · \"" + x.caption + "\"" : ""}${why ? " · " + L(why) : ""}`);

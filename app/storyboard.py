@@ -15,7 +15,7 @@ TRANSITIONS = ("fade", "dissolve", "slideleft", "slideright", "wipeleft", "circl
 MOODS = ("neutral", "nostalgic", "joyful")
 
 MIN_SECONDS, MAX_SECONDS, DEFAULT_SECONDS = 1.5, 6.0, 2.5
-MAX_CAPTION, MAX_TITLE = 40, 60
+MAX_CAPTION, MAX_TITLE, MAX_CLOSING = 40, 60, 50
 
 
 @dataclass
@@ -29,7 +29,8 @@ class Shot:
 
 @dataclass
 class Storyboard:
-    title: str = ""
+    title: str = ""                 # shown over the opening photo
+    closing: str = ""               # shown over the closing photo
     mood: str = "neutral"
     shots: list[Shot] = field(default_factory=list)
 
@@ -85,4 +86,5 @@ def parse_storyboard(raw: str, photo_count: int) -> Storyboard:
     for photo in range(photo_count):
         if photo not in seen:
             shots.append(Shot(photo=photo, motion=_DEFAULT_MOTIONS[photo % len(_DEFAULT_MOTIONS)]))
-    return Storyboard(title=title, mood=mood, shots=shots)
+    closing = str(data.get("closing", ""))[:MAX_CLOSING]
+    return Storyboard(title=title, closing=closing, mood=mood, shots=shots)
