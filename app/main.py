@@ -80,18 +80,26 @@ async def create_job(photos: list[UploadFile] = File(...), title: str = Form("")
     return {"id": jid}
 
 
+def _video_path(jid: str) -> Path:
+    if not jid.isalnum():
+        raise HTTPException(404, "לא נמצא")
+    return JOBS_DIR / jid / "story.mp4"
+
+
 @app.get("/api/jobs/{jid}")
 def job_status(jid: str) -> dict:
     job = jobs.get(jid)
-    if not job:
-        raise HTTPException(404, "לא נמצא. אולי השרת אותחל מחדש")
-    return {k: v for k, v in job.items() if k != "created"}
+    if job:
+        return {k: v for k, v in job.items() if k != "created"}
+    if _video_path(jid).exists():  # rendered, even if this process didn't track it
+        return {"status": "done", "message": "מוכן"}
+    raise HTTPException(404, "לא נמצא. אולי השרת אותחל מחדש")
 
 
 @app.get("/api/jobs/{jid}/video")
 def job_video(jid: str, download: bool = False) -> FileResponse:
-    path = JOBS_DIR / jid / "story.mp4"
-    if jobs.get(jid, {}).get("status") != "done" or not path.exists():
+    path = _video_path(jid)
+    if jobs.get(jid, {}).get("status") not in (None, "done") or not path.exists():
         raise HTTPException(404, "הסרטון עוד לא מוכן")
     return FileResponse(path, media_type="video/mp4",
                         filename="story.mp4" if download else None)

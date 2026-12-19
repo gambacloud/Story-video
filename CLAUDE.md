@@ -8,6 +8,7 @@ A service that turns 10 to 30 photos into a short, emotional story video (about 
 - `app/main.py`: FastAPI. Upload, background thread render, polling, download. Job state lives in memory and files in `/tmp`, so both are lost when the dyno restarts.
 - ffmpeg comes from `imageio-ffmpeg`, so no buildpack is needed. Hebrew titles go through `python-bidi` with Pillow's BASIC layout. Do not let raqm reorder them a second time.
 - Heroku cuts requests at 30 s, so anything long runs in the background.
+- The Procfile pins `--workers 1`: Heroku sets WEB_CONCURRENCY, uvicorn honours it, and in-memory job state then breaks across processes. Keep it at 1 until job state moves to Upstash.
 
 ## Decided so far
 - Pricing (draft): 10 photos 49 ILS (motion only, no AI), 20 photos 99 ILS (AI on 2 to 3 key photos), 30 photos 129 ILS. Human review is an optional add-on.
