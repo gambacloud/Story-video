@@ -73,6 +73,7 @@ def index() -> str:
 @app.post("/api/jobs")
 async def create_job(photos: list[UploadFile] = File(...), title: str = Form(""),
                      mood: str = Form("neutral"), storyboard: str = Form(""),
+                     order: str = Form("taken"),
                      music: UploadFile | None = File(None)) -> dict:
     _cleanup()
     if not 1 <= len(photos) <= MAX_PHOTOS:
@@ -84,7 +85,7 @@ async def create_job(photos: list[UploadFile] = File(...), title: str = Form("")
         except (ValueError, TypeError):
             raise HTTPException(400, "ה-storyboard לא תקין")
     else:
-        board = default_storyboard(len(photos), title=title, mood=mood if mood in MOODS else "neutral")
+        board = None  # built after saving, once we can read the dates the photos were taken
     has_music = music is not None and bool(music.filename)
     if has_music and Path(music.filename).suffix.lower() not in AUDIO:
         raise HTTPException(400, f"סוג קובץ מוזיקה לא נתמך: {music.filename}")
@@ -100,10 +101,16 @@ async def create_job(photos: list[UploadFile] = File(...), title: str = Form("")
     except HTTPException:
         shutil.rmtree(JOBS_DIR / jid, ignore_errors=True)
         raise
+    meta = [photo_meta.extract(p, up.filename or "") for p, up in zip(saved, photos)]
+    if board is None:
+        # Phone galleries hand photos over newest-first or in tap order; tell the
+        # story in the order it happened unless the customer arranged it by hand.
+        sequence = photo_meta.chronological_order(meta) if order != "manual" else None
+        board = default_storyboard(len(saved), title=title,
+                                   mood=mood if mood in MOODS else "neutral", order=sequence)
     jobs[jid] = {"status": "queued", "message": "ממתין בתור", "created": time.time(),
                  "storyboard": board.to_json()}
     if DEBUG:  # read before the render deletes the uploads
-        meta = [photo_meta.extract(p, up.filename or "") for p, up in zip(saved, photos)]
         jobs[jid]["debug"] = {"summary": photo_meta.summarize(meta), "photos": meta,
                               "storyboard": json.loads(board.to_json()),
                               "music": music.filename if has_music else None}

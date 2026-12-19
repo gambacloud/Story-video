@@ -6,6 +6,7 @@ Telegram "photo" mode and some iPhone share sheets remove date and location.
 """
 from __future__ import annotations
 
+import math
 from datetime import datetime
 from pathlib import Path
 
@@ -22,6 +23,9 @@ def _gps_degrees(values, ref) -> float | None:
     except (TypeError, ValueError):
         return None
     deg = d + m / 60 + s / 3600
+    # Phones with location off often still write the GPS tags, as 0/0 (NaN) or zeros.
+    if not math.isfinite(deg) or deg == 0:
+        return None
     return round(-deg if ref in ("S", "W") else deg, 5)
 
 
@@ -58,6 +62,18 @@ def _parse(taken: str | None) -> datetime | None:
         return datetime.strptime(taken[:19], "%Y:%m:%d %H:%M:%S")
     except ValueError:
         return None
+
+
+def chronological_order(items: list[dict]) -> list[int]:
+    """Indexes sorted by date taken. A photo without a date keeps its place
+    right after the photo it was uploaded behind, so it isn't flung to the end."""
+    keys, last = [], datetime.min
+    for i, item in enumerate(items):
+        taken = _parse(item.get("taken"))
+        if taken:
+            last = taken
+        keys.append((taken or last, i))
+    return [i for _, i in sorted(keys)]
 
 
 def summarize(items: list[dict]) -> dict:

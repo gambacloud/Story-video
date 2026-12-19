@@ -45,7 +45,7 @@
 <main>
   <div>
     <h1>סרטון סיפור מתמונות</h1>
-    <p class="lead">בוחרים עד 30 תמונות, מסדרים, ומקבלים סרטון קצר עם תנועה עדינה ומעברים. כל תמונה כשתי שניות וחצי.</p>
+    <p class="lead">בוחרים עד 30 תמונות ומקבלים סרטון קצר עם תנועה עדינה ומעברים. התמונות מסודרות לפי תאריך הצילום, אלא אם הזזתם אותן ידנית.</p>
   </div>
 
   <div class="card">
@@ -90,6 +90,7 @@ const MAX = 30;
 let DEBUG = false;
 fetch("/api/config").then((r) => r.json()).then((c) => { DEBUG = !!c.debug; }).catch(() => {});
 let items = [];  // {file, url}
+let manualOrder = false;  // once the customer moves a photo, keep their order
 const $ = (id) => document.getElementById(id);
 
 function draw() {
@@ -114,6 +115,7 @@ function move(i, step) {
   const j = i + step;
   if (j < 0 || j >= items.length) return;
   [items[i], items[j]] = [items[j], items[i]];
+  manualOrder = true;
   draw();
 }
 $("files").onchange = (e) => {
@@ -134,6 +136,7 @@ $("go").onclick = async () => {
   const form = new FormData();
   form.append("title", $("title").value);
   form.append("mood", $("mood").value);
+  form.append("order", manualOrder ? "manual" : "taken");
   if ($("music").files[0]) form.append("music", $("music").files[0]);
   items.forEach((it) => form.append("photos", it.file));
   try {
@@ -179,6 +182,7 @@ function showDebug(d) {
     `תמונות: ${s.photos} · עם תאריך צילום: ${s.with_date} · עם מיקום: ${s.with_gps} · בלי EXIF בכלל: ${s.without_exif}`,
     `טווח צילום: ${L(s.first_taken)} עד ${L(s.last_taken)}`,
     `סדר ההעלאה תואם לתאריכים: ${order}`,
+    `סדר בסרטון: ${d.storyboard.shots.map((x) => x.photo + 1).join(" ← ")}`,
     `מצלמות: ${s.cameras.length ? L(s.cameras.join(", ")) : "—"}`,
     `מוזיקה: ${d.music ? L(d.music) : "ללא"} · אווירה: ${MOODS[d.storyboard.mood] ?? d.storyboard.mood}`,
   ];

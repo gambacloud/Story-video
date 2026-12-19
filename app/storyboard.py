@@ -40,9 +40,11 @@ class Storyboard:
 _DEFAULT_MOTIONS = ("zoom_in", "zoom_out", "pan_left", "zoom_in", "pan_right")
 
 
-def default_storyboard(photo_count: int, title: str = "", mood: str = "neutral") -> Storyboard:
-    shots = [Shot(photo=i, motion=_DEFAULT_MOTIONS[i % len(_DEFAULT_MOTIONS)])
-             for i in range(photo_count)]
+def default_storyboard(photo_count: int, title: str = "", mood: str = "neutral",
+                      order: list[int] | None = None) -> Storyboard:
+    order = order if order and sorted(order) == list(range(photo_count)) else list(range(photo_count))
+    shots = [Shot(photo=p, motion=_DEFAULT_MOTIONS[n % len(_DEFAULT_MOTIONS)])
+             for n, p in enumerate(order)]
     return Storyboard(title=title[:MAX_TITLE], mood=mood if mood in MOODS else "neutral", shots=shots)
 
 
