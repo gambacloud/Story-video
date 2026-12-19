@@ -27,7 +27,9 @@ DEFAULT_MUSIC = ASSETS / "music.mp3"   # used when the customer uploads none
 
 GRADES = {
     "neutral": "",
-    "nostalgic": ",colorbalance=rs=0.06:gs=0.02:bs=-0.06,eq=saturation=0.85:contrast=1.03",
+    # Nostalgic adds a soft vignette and fine moving film grain: an old-film feel for almost no CPU.
+    "nostalgic": ",colorbalance=rs=0.06:gs=0.02:bs=-0.06,eq=saturation=0.85:contrast=1.03,"
+                 "vignette=PI/5,noise=alls=6:allf=t",
     "joyful": ",eq=saturation=1.25:contrast=1.05",
 }
 
@@ -105,19 +107,26 @@ def caption_layer(text: str, dst: Path) -> None:
     img.save(dst)
 
 
+JOIN_SECONDS = 0.3  # overlap between continuous clips
+ZOOM = 0.18      # how far a zoom travels (was 0.10: customers found it too still)
+PAN_ZOOM = 1.15  # pans need room to travel
+
+
 def _motion(kind: str, frames: int) -> str:
+    """Ken Burns move with ease-in-out (smoothstep), so a shot starts and settles gently."""
     last = max(frames - 1, 1)
+    e = f"(on/{last})*(on/{last})*(3-2*(on/{last}))"
     centre_x, centre_y = "(iw-iw/zoom)/2", "(ih-ih/zoom)/2"
     if kind == "zoom_out":
-        z, x = f"max(1.10-0.10*on/{last},1.0)", centre_x
+        z, x = f"{1 + ZOOM}-{ZOOM}*{e}", centre_x
     elif kind == "pan_left":
-        z, x = "1.12", f"(iw-iw/zoom)*(1-on/{last})"
+        z, x = f"{PAN_ZOOM}", f"(iw-iw/zoom)*(1-{e})"
     elif kind == "pan_right":
-        z, x = "1.12", f"(iw-iw/zoom)*on/{last}"
+        z, x = f"{PAN_ZOOM}", f"(iw-iw/zoom)*{e}"
     elif kind == "static":
         z, x = "1.0", "0"
     else:  # zoom_in
-        z, x = f"min(1+0.10*on/{last},1.10)", centre_x
+        z, x = f"1+{ZOOM}*{e}", centre_x
     return f"zoompan=z='{z}':x='{x}':y='{centre_y}':d={frames}:s={W}x{H}:fps={FPS}"
 
 
@@ -253,7 +262,10 @@ def render_continuous(photos: list[Path], out: Path, storyboard: Storyboard, mus
     A clip that failed becomes a zoom on its photo that dissolves into the next photo, so the join still holds."""
     work = out.parent / "frames"
     work.mkdir(parents=True, exist_ok=True)
-    grade = GRADES.get(storyboard.mood, "")
+    # The colour look is applied once, in the final pass over the joined video: per piece it would sit on
+    # top of the zooms and clips in the same graph and push memory past a small dyno.
+    final_grade = GRADES.get(storyboard.mood, "").lstrip(",")
+    grade = ""
     shots = storyboard.shots
     stills: dict[int, Path] = {}
     layers: dict[int, Path] = {}
@@ -277,58 +289,87 @@ def render_continuous(photos: list[Path], out: Path, storyboard: Storyboard, mus
     enc = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
            "-pix_fmt", "yuv420p", "-r", str(FPS), "-threads", "2"]
     frames = int(round(clip_seconds * FPS))
+    join = JOIN_SECONDS
+
+    def base(i: int, add, label: str, keep: float | None = None) -> str:
+        """Filter for shot i's moving picture (AI clip, or the zoom fallback), graded, cut to `keep` s if given."""
+        shot, length = shots[i], keep or clip_seconds
+        if i in clips:
+            src = add(["-threads", "2", "-i", str(clips[i])])  # fewer decoder threads, fewer frames in flight
+            return (f"[{src}:v]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},fps={FPS},setsar=1,"
+                    f"tpad=stop_mode=clone:stop_duration=8,trim=duration={length},setpts=PTS-STARTPTS,"
+                    f"fps={FPS},settb=1/{FPS},format=yuv420p{grade}[{label}]")
+        a = add(["-loop", "1", "-framerate", str(FPS), "-t", f"{clip_seconds}", "-i", str(stills[i])])
+        zoom = f"[{a}:v]{_motion(shot.motion, frames)},format=yuv420p,setsar=1{grade}"
+        if i + 1 < len(shots) and keep is None:  # failed clip: zoom dissolving into the next photo (a head needs only the zoom)
+            b = add(["-loop", "1", "-framerate", str(FPS), "-t", "1", "-i", str(stills[i + 1])])
+            graph = (f"{zoom}[{label}z];[{b}:v]{_motion('static', FPS)},format=yuv420p,setsar=1{grade}[{label}s];"
+                     f"[{label}z][{label}s]xfade=transition=dissolve:duration=1:offset={clip_seconds - 1}[{label}f]")
+        else:
+            graph = f"{zoom}[{label}f]"
+        return graph + f";[{label}f]trim=duration={length},setpts=PTS-STARTPTS,fps={FPS},settb=1/{FPS}[{label}]"
+
+    # Each piece = shot i (from where the previous piece's blend ended) plus a short dissolve into the
+    # first `join` seconds of shot i+1. A model ends *near* the next photo, not exactly on it; the
+    # overlap hides that jump. The next shot comes in trimmed, so ffmpeg queues almost nothing.
     pieces: list[Path] = []
     for i, shot in enumerate(shots):
         progress(f"מחבר קטע {i + 1} מתוך {len(shots)}")
         inputs: list[str] = []
+
+        def add(args: list[str]) -> int:
+            inputs.extend(args)
+            return sum(1 for x in inputs if x == "-i") - 1
+
         last = i == len(shots) - 1
-        if i in clips:
-            inputs += ["-i", str(clips[i])]
-            graph = (f"[0:v]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},fps={FPS},setsar=1,"
-                     f"tpad=stop_mode=clone:stop_duration=8,trim=duration={clip_seconds},setpts=PTS-STARTPTS,"
-                     f"fps={FPS},settb=1/{FPS},format=yuv420p{grade}[base]")
-            n_inputs = 1
-        elif not last:  # fallback: zoom on this photo, dissolving into the next photo's first frame
-            inputs += ["-loop", "1", "-framerate", str(FPS), "-t", f"{clip_seconds}", "-i", str(stills[i]),
-                       "-loop", "1", "-framerate", str(FPS), "-t", "1", "-i", str(stills[i + 1])]
-            graph = (f"[0:v]{_motion(shot.motion, frames)},format=yuv420p,setsar=1{grade}[a];"
-                     f"[1:v]{_motion('static', FPS)},format=yuv420p,setsar=1{grade}[b];"
-                     f"[a][b]xfade=transition=dissolve:duration=1:offset={clip_seconds - 1}[base]")
-            n_inputs = 2
-        else:
-            inputs += ["-loop", "1", "-framerate", str(FPS), "-t", f"{clip_seconds}", "-i", str(stills[i])]
-            graph = f"[0:v]{_motion(shot.motion, frames)},format=yuv420p,setsar=1{grade}[base]"
-            n_inputs = 1
-        label = "base"
+        graph = base(i, add, "m")
+        label = "m"
         if i in layers:
-            inputs += ["-i", str(layers[i])]
-            graph += f";[base][{n_inputs}:v]overlay=0:0:eof_action=repeat,format=yuv420p[lay]"
-            label = "lay"
-        fades = []
+            lay = add(["-i", str(layers[i])])
+            graph += f";[m][{lay}:v]overlay=0:0:eof_action=repeat,format=yuv420p,fps={FPS},settb=1/{FPS}[ml]"
+            label = "ml"
+        if not last:
+            graph += ";" + base(i + 1, add, "n", keep=join)
+            graph += f";[{label}][n]xfade=transition=fade:duration={join}:offset={clip_seconds - join}[j]"
+            label = "j"
+        start = 0 if i == 0 else join
+        length = clip_seconds - start
+        fades = [f"trim=start={start}:duration={length},setpts=PTS-STARTPTS"]
         if i == 0:
             fades.append("fade=t=in:st=0:d=0.5")
         if last:
-            fades.append(f"fade=t=out:st={clip_seconds - 0.8:.2f}:d=0.8")
-        graph += f";[{label}]{','.join(fades) if fades else 'null'}[v]"
+            fades.append(f"fade=t=out:st={length - 0.8:.2f}:d=0.8")
+        graph += f";[{label}]{','.join(fades)}[v]"
         piece = work / f"piece_{i:03d}.mp4"
         cmd = [ffmpeg_exe(), "-y", "-hide_banner", "-loglevel", "error", "-filter_complex_threads", "1",
-               *inputs, "-filter_complex", graph, "-map", "[v]", "-t", f"{clip_seconds}", *enc, str(piece)]
+               *inputs, "-filter_complex", graph, "-map", "[v]", *enc, str(piece)]
         subprocess.run(cmd, check=True, timeout=300)
         pieces.append(piece)
 
     progress("מרכיב את הסרטון")
-    total = clip_seconds * len(shots)
+    total = clip_seconds * len(shots) - join * (len(shots) - 1)
     listing = work / "pieces.txt"
     listing.write_text("".join(f"file '{p.name}'\n" for p in pieces))
     cmd = [ffmpeg_exe(), "-y", "-hide_banner", "-loglevel", "error",
            "-f", "concat", "-safe", "0", "-i", str(listing)]
     track = music if music and music.exists() else (DEFAULT_MUSIC if DEFAULT_MUSIC.exists() else None)
+    # Video look and music go in ONE filter_complex: -vf next to a -filter_complex with -shortest makes
+    # ffmpeg buffer the whole video (measured 530 MB against 190 MB).
+    graph, maps = [], []
+    if final_grade:
+        graph.append(f"[0:v]{final_grade}[v]")
+        maps += ["-map", "[v]"]
+    else:
+        maps += ["-map", "0:v"]
     if track:
-        cmd += ["-stream_loop", "-1", "-i", str(track),
-                "-filter_complex",
-                f"[1:a]atrim=0:{total:.3f},asetpts=PTS-STARTPTS,afade=t=in:d=0.4,"
-                f"afade=t=out:st={max(total - 1.5, 0):.2f}:d=1.5[a]",
-                "-map", "0:v", "-map", "[a]", "-c:a", "aac", "-b:a", "128k", "-shortest"]
-    cmd += ["-c:v", "copy", "-movflags", "+faststart", str(out)]
-    subprocess.run(cmd, check=True, timeout=300)
+        cmd += ["-stream_loop", "-1", "-i", str(track)]
+        graph.append(f"[1:a]atrim=0:{total:.3f},asetpts=PTS-STARTPTS,afade=t=in:d=0.4,"
+                     f"afade=t=out:st={max(total - 1.5, 0):.2f}:d=1.5[a]")
+        maps += ["-map", "[a]", "-c:a", "aac", "-b:a", "128k", "-shortest"]
+    if graph:
+        cmd += ["-filter_complex", ";".join(graph)]
+    cmd += maps
+    cmd += [*enc] if final_grade else ["-c:v", "copy"]
+    cmd += ["-movflags", "+faststart", str(out)]
+    subprocess.run(cmd, check=True, timeout=600)
     return out

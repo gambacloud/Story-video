@@ -76,8 +76,9 @@ Rules:
 - Animate: you will be told how many photos may be brought to life with an AI video model (it may be zero).
   Pick the ones where gentle motion adds the most feeling: one to three people, water, sky, wind, a face that can smile or turn.
   Avoid large groups, small faces, text or signs, and busy crowds: those distort.
-  For each, "prompt" is one English sentence describing subtle, realistic motion and camera, for example
-  "the mother turns slightly toward the camera and smiles, a light breeze moves her hair, slow push-in".
+  For each, "prompt" is one English sentence describing clear, natural motion that a viewer notices at once
+  (people turn, laugh, gesture or walk; water flows; leaves and hair move) plus a confident camera move, for example
+  "the mother turns toward the camera and laughs, the wind lifts her hair, the camera pushes in toward her face".
   Never add people, objects or text, never change faces or clothes. Other shots: "animate": false, "prompt": "".
 - "why": a few English words explaining your choice for that shot, for the developer."""
 
@@ -145,7 +146,8 @@ def _first_json_object(text: str) -> str:
 CONTINUOUS_NOTE = """MODE: continuous. The video is one unbroken take: an AI video model gets each photo as the first frame
 and the NEXT photo (in your final order) as the last frame, and invents the motion between them.
 Ignore the animation limit: every shot gets "animate": true and a "prompt".
-- A shot's prompt describes how this scene moves and turns into the next photo, in one English sentence. Use what the two
+- A shot's prompt describes how this scene moves and turns into the next photo, in one English sentence, with clear,
+  noticeable motion of the people and a confident camera move (customers found gentle motion too still). Use what the two
   photos share (a person, an object, a direction of movement) to carry the change, for example
   "the boy walks toward the river and the camera follows him onto the boat at sunset".
 - The last shot has no next photo: its prompt is gentle motion of that photo itself, ending calmly.
