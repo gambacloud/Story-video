@@ -16,10 +16,17 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps
 
 from .storyboard import Shot, Storyboard
 
-W, H = 720, 1280          # output size (9:16, fits WhatsApp / stories)
+W, H = 720, 1280          # current canvas; set per job by set_canvas (renders run one at a time)
+
+
+def set_canvas(orientation: str) -> None:
+    """Portrait 720x1280 (phones, stories) or landscape 1280x720 (TV). Renders are serialised by the
+    app's render slot, so a module-level canvas is safe; move it into a parameter before rendering in parallel."""
+    global W, H
+    W, H = (1280, 720) if orientation == "landscape" else (720, 1280)
 FPS = 30
 FADE = 0.5                # transition length, overlaps neighbouring shots
-WORK_SCALE = 2            # photos are prepared at 2x so the zoom stays sharp
+WORK_SCALE = 1.5          # photos are prepared at 1.5x: enough for an 18% zoom, half the memory of 2x
 
 ASSETS = Path(__file__).parent / "assets"
 FONT = ASSETS / "DejaVuSans-Bold.ttf"
@@ -61,7 +68,7 @@ def _wrap(text: str, font: ImageFont.FreeTypeFont, width: float, draw: ImageDraw
 
 def prepare_photo(src: Path, dst: Path) -> None:
     """Fit any photo into the 9:16 frame: blurred fill behind, whole photo in front."""
-    cw, ch = W * WORK_SCALE, H * WORK_SCALE
+    cw, ch = int(W * WORK_SCALE), int(H * WORK_SCALE)
     img = ImageOps.exif_transpose(Image.open(src)).convert("RGB")
     bg = ImageOps.fit(img, (cw // 8, ch // 8), Image.LANCZOS).filter(ImageFilter.GaussianBlur(6))
     bg = Image.blend(bg.resize((cw, ch)), Image.new("RGB", (cw, ch)), 0.35)
@@ -137,6 +144,7 @@ def render(photos: list[Path], out: Path, storyboard: Storyboard, music: Path | 
            progress: Callable[[str], None] = lambda _: None,
            make_clips: ClipMaker | None = None) -> Path:
     """make_clips(stills by shot position, work dir) -> clips by shot position, for animated shots."""
+    set_canvas(storyboard.orientation)
     work = out.parent / "frames"
     work.mkdir(parents=True, exist_ok=True)
     grade = GRADES.get(storyboard.mood, "")
@@ -260,6 +268,7 @@ def render_continuous(photos: list[Path], out: Path, storyboard: Storyboard, mus
     """One unbroken take: each shot is an AI clip that starts on its photo and ends on the next one
     (first-last frame), so pieces are simply joined, with no transitions of our own.
     A clip that failed becomes a zoom on its photo that dissolves into the next photo, so the join still holds."""
+    set_canvas(storyboard.orientation)
     work = out.parent / "frames"
     work.mkdir(parents=True, exist_ok=True)
     # The colour look is applied once, in the final pass over the joined video: per piece it would sit on

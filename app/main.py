@@ -114,6 +114,7 @@ async def create_job(photos: list[UploadFile] = File(...), title: str = Form("")
                      mood: str = Form("neutral"), storyboard: str = Form(""),
                      order: str = Form("taken"), description: str = Form(""),
                      consent: str = Form(""), mode: str = Form("motion"),
+                     orientation: str = Form("portrait"),
                      music: UploadFile | None = File(None)) -> dict:
     _cleanup()
     if not 1 <= len(photos) <= MAX_PHOTOS:
@@ -149,7 +150,8 @@ async def create_job(photos: list[UploadFile] = File(...), title: str = Form("")
         # story in the order it happened unless the customer arranged it by hand.
         sequence = photo_meta.chronological_order(meta) if order != "manual" else None
         board = default_storyboard(len(saved), title=title,
-                                   mood=mood if mood in MOODS else "neutral", order=sequence)
+                                   mood=mood if mood in MOODS else "neutral", order=sequence,
+                                   orientation=orientation)
     jobs[jid] = {"status": "queued", "message": "ממתין בתור", "created": time.time(),
                  "storyboard": board.to_json()}
     if DEBUG:  # read before the render deletes the uploads

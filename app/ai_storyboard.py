@@ -201,6 +201,7 @@ def propose(photos: list[Path], meta: list[dict], fallback: Storyboard,
             f"Customer's description: {description.strip() or '(none)'}\n"
             f"Customer's title: {title.strip() or '(none, write one)'}\n"
             + ("The customer arranged the order by hand: keep it exactly.\n" if keep_order else "")
+            + f"Canvas: {fallback.orientation} ({'16:9, watched on a TV' if fallback.orientation == 'landscape' else '9:16, watched on a phone'}).\n"
             + (CONTINUOUS_NOTE if continuous else f"Photos you may animate: {animate_max}.\n")
             + "Photos follow in the suggested order. Each is introduced by its number, date taken and size.")}]
         for shot in fallback.shots:
@@ -242,6 +243,7 @@ def propose(photos: list[Path], meta: list[dict], fallback: Storyboard,
         raw = json.loads(_first_json_object(text))
         if title.strip():
             raw["title"] = title.strip()  # the customer's own title always wins
+        raw["orientation"] = fallback.orientation  # the customer's choice, not Claude's
         if animate_max or continuous:
             report["animate_prompts"] = {str(x.get("photo")): x.get("prompt", "") for x in raw.get("shots", [])
                                          if isinstance(x, dict) and x.get("animate")}

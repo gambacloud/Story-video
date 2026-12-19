@@ -50,6 +50,7 @@
   details.debug th, details.debug td { border-bottom:1px solid var(--line); padding:5px 6px; text-align:start; white-space:nowrap; }
   details.debug .warn { color:var(--warn); }
   details.debug td.ltr { direction:ltr; text-align:right; unicode-bidi:isolate; }
+  .share-links { display:flex; flex-direction:column; gap:10px; }
   a.dl { display:inline-block; text-align:center; padding:12px; border:1px solid var(--accent); color:var(--accent); border-radius:10px; text-decoration:none; font-weight:700; }
 </style>
 </head>
@@ -84,6 +85,14 @@
       <span>להנפיש 2 תמונות עם AI (לוקח עוד כמה דקות). אני מאשר/ת לשלוח את התמונות לשירות הנפשה חיצוני, fal.ai.</span>
     </label>
 
+    <fieldset class="modes">
+      <legend>צורת הסרטון</legend>
+      <label class="consent"><input type="radio" name="orientation" value="portrait" checked>
+        <span><b>מאונך</b>: לטלפון, לסטורי ולוואטסאפ</span></label>
+      <label class="consent"><input type="radio" name="orientation" value="landscape">
+        <span><b>מאוזן</b>: למסך גדול, לטלוויזיה או למקרן באירוע</span></label>
+    </fieldset>
+
     <label for="mood">אווירה</label>
     <select id="mood">
       <option value="neutral">טבעי</option>
@@ -106,7 +115,13 @@
 
   <div id="result" class="card" hidden>
     <video id="video" controls playsinline></video>
+    <button id="share" class="go" type="button">שיתוף</button>
     <a id="dl" class="dl" href="#">הורדת הסרטון</a>
+    <div id="shareLinks" class="share-links" hidden>
+      <a id="waLink" class="dl" href="#" target="_blank" rel="noopener">שליחת קישור בוואטסאפ</a>
+      <a id="mailLink" class="dl" href="#">שליחת קישור במייל</a>
+      <p class="hint">הקישור זמני: הסרטון נמחק מהשרת בהפעלה מחדש, לרוב תוך יום.</p>
+    </div>
   </div>
   <p id="ver" class="ver"></p>
   <details id="debug" class="debug" hidden>
@@ -190,6 +205,7 @@ $("go").onclick = async () => {
     if (items.length > (CONFIG.continuous_max ?? 6)) { fail(`סרטון רציף בשלב הניסיון: עד ${CONFIG.continuous_max ?? 6} תמונות`); return; }
   }
   form.append("mode", mode);
+  form.append("orientation", document.querySelector('input[name="orientation"]:checked')?.value ?? "portrait");
   if ($("consent").checked) form.append("consent", "yes");
   if ($("music").files[0]) form.append("music", $("music").files[0]);
   items.forEach((it) => form.append("photos", it.file));
@@ -211,6 +227,8 @@ async function poll(id) {
     if (job.status === "done") {
       $("video").src = `/api/jobs/${id}/video`;
       $("dl").href = `/api/jobs/${id}/video?download=true`;
+      $("share").dataset.id = id;
+      $("shareLinks").hidden = true;
       $("result").hidden = false;
       $("go").disabled = false;
       return;
@@ -282,6 +300,30 @@ function showDebug(d) {
   $("debugRows").replaceChildren(...rows);
   $("debug").hidden = false;
 }
+// Share: on phones, hand the video file itself to the share sheet (WhatsApp, mail, Telegram…).
+// Where the browser can't share files, offer a link instead.
+$("share").onclick = async () => {
+  const id = $("share").dataset.id;
+  const url = new URL(`/api/jobs/${id}/video?download=true`, location.href).href;
+  const text = $("title").value.trim() || "הסרטון שלנו";
+  try {
+    $("share").disabled = true;
+    const blob = await (await fetch(url)).blob();
+    const file = new File([blob], "story.mp4", { type: "video/mp4" });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      await navigator.share({ files: [file], title: text });
+      return;
+    }
+  } catch (err) {
+    if (err.name === "AbortError") return;  // the customer closed the share sheet
+  } finally {
+    $("share").disabled = false;
+  }
+  $("waLink").href = `https://wa.me/?text=${encodeURIComponent(text + ": " + url)}`;
+  $("mailLink").href = `mailto:?subject=${encodeURIComponent(text)}&body=${encodeURIComponent(url)}`;
+  $("shareLinks").hidden = false;
+};
+
 function fail(msg) {
   $("status").className = "status err";
   $("status").textContent = msg;

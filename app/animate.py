@@ -69,6 +69,12 @@ def _price(model_id: str) -> float | None:
         return PRICES.get(model_id)
 
 
+def resolution() -> str:
+    """MiniMax clip resolution: 480P, 768P (default) or 1080P. fal's model page lists no price per resolution, so check the bill before assuming 480P is cheaper."""
+    value = os.environ.get("FAL_RESOLUTION", "768P").strip().upper()
+    return value if value in ("480P", "768P", "1080P") else "768P"
+
+
 def continuous_max() -> int:
     try:
         return max(2, min(int(os.environ.get("CONTINUOUS_MAX_PHOTOS", "6")), 30))
@@ -80,7 +86,7 @@ def _inputs(model_id: str, prompt: str, image: str, end: str | None = None) -> d
     """Each model family names its fields a little differently. `end` = last frame (first-last frame mode)."""
     if model_id.startswith("minimax/"):
         body = {"prompt": prompt, "image_url": image, "duration": CLIP_SECONDS,
-                "resolution": "768P", "prompt_expansion_mode": "balanced"}
+                "resolution": resolution(), "prompt_expansion_mode": "balanced"}
     elif "kling-video" in model_id:
         body = {"prompt": prompt, "image_url": image, "duration": str(CLIP_SECONDS), "generate_audio": False}
     else:
@@ -91,9 +97,9 @@ def _inputs(model_id: str, prompt: str, image: str, end: str | None = None) -> d
 
 
 def _data_uri(still: Path) -> str:
-    """The prepared 9:16 still, at output size, so the clip comes back 9:16."""
+    """The prepared still, at output size, so the clip comes back in the video's aspect ratio."""
     img = Image.open(still).convert("RGB")
-    img.thumbnail((720, 1280))
+    img.thumbnail((1280, 1280))  # keeps 9:16 or 16:9, so the clip comes back in the video's shape
     buf = io.BytesIO()
     img.save(buf, "JPEG", quality=88)
     return "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode()
