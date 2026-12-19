@@ -1,7 +1,7 @@
-"""Turn an ordered list of photos into a short vertical story video.
+"""Execute a storyboard: photos in, a short vertical story video out.
 
-Happy path only: gentle zoom/pan on every photo, cross-fades between them,
-an optional title card, and an optional background track. No AI yet.
+The renderer decides nothing. Motion, timing, transitions, captions and the
+colour mood all come from the storyboard (see storyboard.py).
 """
 from __future__ import annotations
 
@@ -11,17 +11,24 @@ from pathlib import Path
 from typing import Callable
 
 from bidi.algorithm import get_display
-from PIL import Image, ImageFilter, ImageFont, ImageDraw, ImageOps
+from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps
+
+from .storyboard import DEFAULT_SECONDS, Shot, Storyboard
 
 W, H = 720, 1280          # output size (9:16, fits WhatsApp / stories)
 FPS = 30
-SECONDS_PER_PHOTO = 2.5   # what the viewer sees per photo
-FADE = 0.5                # cross-fade length, overlaps neighbouring photos
+FADE = 0.5                # transition length, overlaps neighbouring shots
 WORK_SCALE = 2            # photos are prepared at 2x so the zoom stays sharp
 
 ASSETS = Path(__file__).parent / "assets"
 FONT = ASSETS / "DejaVuSans-Bold.ttf"
-MUSIC = ASSETS / "music.mp3"   # drop a licensed track here to enable sound
+DEFAULT_MUSIC = ASSETS / "music.mp3"   # used when the customer uploads none
+
+GRADES = {
+    "neutral": "",
+    "nostalgic": ",colorbalance=rs=0.06:gs=0.02:bs=-0.06,eq=saturation=0.85:contrast=1.03",
+    "joyful": ",eq=saturation=1.25:contrast=1.05",
+}
 
 
 def ffmpeg_exe() -> str:
@@ -32,16 +39,29 @@ def ffmpeg_exe() -> str:
     return imageio_ffmpeg.get_ffmpeg_exe()
 
 
-def _cover(img: Image.Image, size: tuple[int, int]) -> Image.Image:
-    return ImageOps.fit(img, size, Image.LANCZOS)
+def _font(size: int) -> ImageFont.FreeTypeFont:
+    # BASIC layout: python-bidi already reordered the Hebrew, raqm must not do it again.
+    return ImageFont.truetype(str(FONT), size, layout_engine=ImageFont.Layout.BASIC)
+
+
+def _wrap(text: str, font: ImageFont.FreeTypeFont, width: float, draw: ImageDraw.ImageDraw) -> list[str]:
+    lines, line = [], ""
+    for word in text.split():  # wrap in logical order, reorder each line for display later
+        trial = f"{line} {word}".strip()
+        if line and draw.textlength(get_display(trial), font=font) > width:
+            lines.append(line)
+            line = word
+        else:
+            line = trial
+    return lines + ([line] if line else [])
 
 
 def prepare_photo(src: Path, dst: Path) -> None:
     """Fit any photo into the 9:16 frame: blurred fill behind, whole photo in front."""
     cw, ch = W * WORK_SCALE, H * WORK_SCALE
     img = ImageOps.exif_transpose(Image.open(src)).convert("RGB")
-    bg = _cover(img, (cw // 8, ch // 8)).filter(ImageFilter.GaussianBlur(6)).resize((cw, ch))
-    bg = Image.blend(bg, Image.new("RGB", (cw, ch), (0, 0, 0)), 0.35)
+    bg = ImageOps.fit(img, (cw // 8, ch // 8), Image.LANCZOS).filter(ImageFilter.GaussianBlur(6))
+    bg = Image.blend(bg.resize((cw, ch)), Image.new("RGB", (cw, ch)), 0.35)
     fg = img.copy()
     fg.thumbnail((cw, ch), Image.LANCZOS)
     bg.paste(fg, ((cw - fg.width) // 2, (ch - fg.height) // 2))
@@ -52,97 +72,137 @@ def title_card(text: str, dst: Path) -> None:
     cw, ch = W * WORK_SCALE, H * WORK_SCALE
     img = Image.new("RGB", (cw, ch), (18, 18, 20))
     draw = ImageDraw.Draw(img)
-    size = 120
-    font = ImageFont.truetype(str(FONT), size, layout_engine=ImageFont.Layout.BASIC)
-    words, lines, line = text.split(), [], ""
-    for word in words:  # wrap in logical order, then reorder each line for display
-        trial = f"{line} {word}".strip()
-        if draw.textlength(get_display(trial), font=font) > cw * 0.82 and line:
-            lines.append(line)
-            line = word
-        else:
-            line = trial
-    if line:
-        lines.append(line)
-    gap = int(size * 1.35)
+    font = _font(120)
+    lines = _wrap(text, font, cw * 0.82, draw)
+    gap = 162
     y = (ch - gap * len(lines)) // 2
     for ln in lines:
         shown = get_display(ln)
-        x = (cw - draw.textlength(shown, font=font)) // 2
-        draw.text((x, y), shown, font=font, fill=(245, 243, 238))
+        draw.text(((cw - draw.textlength(shown, font=font)) // 2, y), shown, font=font, fill=(245, 243, 238))
         y += gap
     img.save(dst, quality=92)
 
 
-def _motion(i: int, frames: int) -> str:
-    """Alternate zoom-in / zoom-out and drift direction so it doesn't feel looped."""
-    step = 0.10 / frames
-    if i % 2 == 0:
-        z = f"min(1+{step:.6f}*on,1.10)"
-    else:
-        z = f"max(1.10-{step:.6f}*on,1.0)"
-    drift = ["0", "1", "-1"][i % 3]
-    x = f"(iw-iw/zoom)/2+({drift})*(iw-iw/zoom)/2*on/{frames}"
-    y = "(ih-ih/zoom)/2"
-    return f"zoompan=z='{z}':x='{x}':y='{y}':d={frames}:s={W}x{H}:fps={FPS}"
+def caption_layer(text: str, dst: Path) -> None:
+    """A transparent full-frame PNG with the caption near the bottom; laid over the moving photo."""
+    img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(img)
+    font = _font(40)
+    lines = _wrap(text, font, W * 0.84, draw)
+    gap = 54
+    top = H - 150 - gap * len(lines)
+    draw.rectangle([0, top - 24, W, top + gap * len(lines) + 16], fill=(0, 0, 0, 110))
+    for i, ln in enumerate(lines):
+        shown = get_display(ln)
+        draw.text(((W - draw.textlength(shown, font=font)) // 2, top + i * gap), shown,
+                  font=font, fill=(255, 255, 255, 255))
+    img.save(dst)
 
 
-def render(photos: list[Path], out: Path, title: str = "",
+def _motion(kind: str, frames: int) -> str:
+    last = max(frames - 1, 1)
+    centre_x, centre_y = "(iw-iw/zoom)/2", "(ih-ih/zoom)/2"
+    if kind == "zoom_out":
+        z, x = f"max(1.10-0.10*on/{last},1.0)", centre_x
+    elif kind == "pan_left":
+        z, x = "1.12", f"(iw-iw/zoom)*(1-on/{last})"
+    elif kind == "pan_right":
+        z, x = "1.12", f"(iw-iw/zoom)*on/{last}"
+    elif kind == "static":
+        z, x = "1.0", "0"
+    else:  # zoom_in
+        z, x = f"min(1+0.10*on/{last},1.10)", centre_x
+    return f"zoompan=z='{z}':x='{x}':y='{centre_y}':d={frames}:s={W}x{H}:fps={FPS}"
+
+
+def render(photos: list[Path], out: Path, storyboard: Storyboard, music: Path | None = None,
            progress: Callable[[str], None] = lambda _: None) -> Path:
     work = out.parent / "frames"
     work.mkdir(parents=True, exist_ok=True)
+    grade = GRADES.get(storyboard.mood, "")
 
-    stills: list[Path] = []
-    if title.strip():
-        p = work / "000_title.jpg"
-        title_card(title.strip(), p)
-        stills.append(p)
-    for i, src in enumerate(photos, 1):
-        progress(f"מכין תמונה {i} מתוך {len(photos)}")
-        p = work / f"{i:03d}.jpg"
-        prepare_photo(src, p)
-        stills.append(p)
+    # Resolve the storyboard into concrete shots: (still image, caption layer or None, Shot).
+    plan: list[tuple[Path, Path | None, Shot]] = []
+    if storyboard.title.strip():
+        still = work / "title.jpg"
+        title_card(storyboard.title.strip(), still)
+        plan.append((still, None, Shot(photo=-1, seconds=DEFAULT_SECONDS, motion="zoom_in")))
+    for n, shot in enumerate(storyboard.shots, 1):
+        progress(f"מכין תמונה {n} מתוך {len(storyboard.shots)}")
+        still = work / f"shot_{n:03d}.jpg"
+        prepare_photo(photos[shot.photo], still)
+        layer = None
+        if shot.caption.strip():
+            layer = work / f"caption_{n:03d}.png"
+            caption_layer(shot.caption.strip(), layer)
+        plan.append((still, layer, shot))
 
-    # One small ffmpeg run per photo keeps memory flat (a single graph with all
-    # photos buffers every later input and needs gigabytes). Each segment holds
-    # photo i plus the cross-fade into photo i+1; the next segment skips the
-    # part of its photo that was already shown inside that fade.
-    clip = SECONDS_PER_PHOTO + FADE
-    frames = int(round(clip * FPS))
-    n = len(stills)
-    total = n * SECONDS_PER_PHOTO + FADE
+    # One small ffmpeg run per shot keeps memory flat (a single graph with all
+    # photos buffers every later input and needs gigabytes). Segment i holds
+    # shot i plus the transition into shot i+1; segment i+1 then skips the part
+    # of its shot already shown inside that transition.
     enc = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
            "-pix_fmt", "yuv420p", "-r", str(FPS), "-threads", "2"]
     segments: list[Path] = []
-    for i in range(n):
-        progress(f"מנפיש תמונה {i + 1} מתוך {n}")
-        cmd = [ffmpeg_exe(), "-y", "-hide_banner", "-loglevel", "error",
-               "-loop", "1", "-framerate", str(FPS), "-t", f"{clip}", "-i", str(stills[i])]
-        start = 0 if i == 0 else FADE
-        if i + 1 < n:
-            cmd += ["-loop", "1", "-framerate", str(FPS), "-t", f"{clip}", "-i", str(stills[i + 1])]
-            graph = (f"[0:v]{_motion(i, frames)},format=yuv420p,setsar=1[a];"
-                     f"[1:v]{_motion(i + 1, frames)},format=yuv420p,setsar=1[b];"
-                     f"[a][b]xfade=transition=fade:duration={FADE}:offset={SECONDS_PER_PHOTO}[x];"
-                     f"[x]trim=start={start}:duration={clip - start},setpts=PTS-STARTPTS[v]")
+    for i, (still, layer, shot) in enumerate(plan):
+        progress(f"מנפיש תמונה {i + 1} מתוך {len(plan)}")
+        inputs: list[str] = []
+
+        count = 0
+
+        def add(path: Path, seconds: float | None = None) -> int:
+            nonlocal count
+            if seconds is None:  # a single frame; overlay keeps repeating it
+                inputs.extend(["-i", str(path)])
+            else:
+                inputs.extend(["-loop", "1", "-framerate", str(FPS), "-t", f"{seconds:.3f}", "-i", str(path)])
+            count += 1
+            return count - 1
+
+        def chain(still_path: Path, layer_path: Path | None, s: Shot, label: str, keep: float | None = None) -> str:
+            # keep: only the first `keep` seconds are needed (the next shot inside a
+            # transition). Cutting it short stops ffmpeg queueing frames it never uses.
+            clip = s.seconds + FADE
+            src = add(still_path, clip)
+            cut = f",trim=duration={keep}" if keep else ""
+            graph = f"[{src}:v]{_motion(s.motion, int(round(clip * FPS)))}{cut},format=yuv420p,setsar=1{grade}"
+            if layer_path is None:
+                return f"{graph}[{label}]"
+            # One still frame, not a looped stream: a looped caption runs ahead of the
+            # slow zoompan and overlay queues its frames (about +150 MB per caption).
+            cap = add(layer_path)
+            return f"{graph}[{label}_p];[{label}_p][{cap}:v]overlay=0:0:eof_action=repeat,format=yuv420p[{label}]"
+
+        start = 0.0 if i == 0 else FADE
+        length = shot.seconds + FADE - start
+        parts = [chain(still, layer, shot, "a")]
+        if i + 1 < len(plan):
+            nxt_still, nxt_layer, nxt = plan[i + 1]
+            parts.append(chain(nxt_still, nxt_layer, nxt, "b", keep=FADE))
+            parts.append(f"[a][b]xfade=transition={shot.transition}:duration={FADE}:offset={shot.seconds}[x]")
+            parts.append(f"[x]trim=start={start}:duration={length:.3f},setpts=PTS-STARTPTS[v]")
         else:
-            graph = (f"[0:v]{_motion(i, frames)},format=yuv420p,setsar=1,"
-                     f"trim=start={start}:duration={clip - start},setpts=PTS-STARTPTS,"
-                     f"fade=t=out:st={clip - start - 0.6:.2f}:d=0.6[v]")
+            parts.append(f"[a]trim=start={start}:duration={length:.3f},setpts=PTS-STARTPTS,"
+                         f"fade=t=out:st={max(length - 0.6, 0):.2f}:d=0.6[v]")
         seg = work / f"seg_{i:03d}.mp4"
-        cmd += ["-filter_complex", graph, "-map", "[v]", *enc, str(seg)]
+        cmd = [ffmpeg_exe(), "-y", "-hide_banner", "-loglevel", "error", "-filter_complex_threads", "1", *inputs,
+               "-filter_complex", ";".join(parts), "-map", "[v]", *enc, str(seg)]
         subprocess.run(cmd, check=True, timeout=300)
         segments.append(seg)
 
     progress("מרכיב את הסרטון")
+    total = sum(s.seconds for _, _, s in plan) + FADE
     listing = work / "segments.txt"
     listing.write_text("".join(f"file '{s.name}'\n" for s in segments))
     cmd = [ffmpeg_exe(), "-y", "-hide_banner", "-loglevel", "error",
            "-f", "concat", "-safe", "0", "-i", str(listing)]
-    if MUSIC.exists():
-        cmd += ["-stream_loop", "-1", "-i", str(MUSIC),
-                "-filter_complex", f"[1:a]atrim=0:{total},afade=t=out:st={total - 1.5:.2f}:d=1.5[a]",
-                "-map", "0:v", "-map", "[a]", "-c:a", "aac", "-b:a", "128k"]
+    track = music if music and music.exists() else (DEFAULT_MUSIC if DEFAULT_MUSIC.exists() else None)
+    if track:
+        cmd += ["-stream_loop", "-1", "-i", str(track),
+                "-filter_complex",
+                f"[1:a]atrim=0:{total:.3f},asetpts=PTS-STARTPTS,afade=t=in:d=0.4,"
+                f"afade=t=out:st={max(total - 1.5, 0):.2f}:d=1.5[a]",
+                "-map", "0:v", "-map", "[a]", "-c:a", "aac", "-b:a", "128k", "-shortest"]
     cmd += ["-c:v", "copy", "-movflags", "+faststart", str(out)]
     subprocess.run(cmd, check=True, timeout=300)
     return out

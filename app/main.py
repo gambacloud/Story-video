@@ -11,12 +11,15 @@ from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse
 
 from .render import render
+from .storyboard import MOODS, default_storyboard, parse_storyboard
 
 JOBS_DIR = Path("/tmp/story-jobs")   # Heroku's disk is wiped on restart: fine for a demo
 MAX_PHOTOS = 30
 MAX_PHOTO_MB = 15
 KEEP_HOURS = 24
 ALLOWED = {".jpg", ".jpeg", ".png", ".webp"}
+AUDIO = {".mp3", ".m4a", ".aac", ".wav", ".ogg"}
+MAX_AUDIO_MB = 15
 
 app = FastAPI(title="Story video")
 jobs: dict[str, dict] = {}
@@ -31,7 +34,7 @@ def _cleanup() -> None:
             jobs.pop(jid, None)
 
 
-def _run(jid: str, photos: list[Path], title: str) -> None:
+def _run(jid: str, photos: list[Path], board, music: Path | None) -> None:
     job = jobs[jid]
     job["status"] = "queued"
     job["message"] = "ממתין בתור"
@@ -40,7 +43,7 @@ def _run(jid: str, photos: list[Path], title: str) -> None:
         try:
             def progress(msg: str) -> None:
                 job["message"] = msg
-            render(photos, JOBS_DIR / jid / "story.mp4", title=title, progress=progress)
+            render(photos, JOBS_DIR / jid / "story.mp4", board, music=music, progress=progress)
             job["status"] = "done"
             job["message"] = "מוכן"
         except Exception as exc:  # surface the failure to the page instead of hanging
@@ -49,6 +52,7 @@ def _run(jid: str, photos: list[Path], title: str) -> None:
             job["error"] = str(exc)[-500:]
         finally:
             shutil.rmtree(JOBS_DIR / jid / "frames", ignore_errors=True)
+            shutil.rmtree(JOBS_DIR / jid / "in", ignore_errors=True)  # photos not kept after render
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -57,27 +61,59 @@ def index() -> str:
 
 
 @app.post("/api/jobs")
-async def create_job(photos: list[UploadFile] = File(...), title: str = Form("")) -> dict:
+async def create_job(photos: list[UploadFile] = File(...), title: str = Form(""),
+                     mood: str = Form("neutral"), storyboard: str = Form(""),
+                     music: UploadFile | None = File(None)) -> dict:
     _cleanup()
     if not 1 <= len(photos) <= MAX_PHOTOS:
         raise HTTPException(400, f"אפשר להעלות בין 1 ל-{MAX_PHOTOS} תמונות")
+    # Validate everything cheap before writing anything to disk.
+    if storyboard.strip():
+        try:
+            board = parse_storyboard(storyboard, len(photos))
+        except (ValueError, TypeError):
+            raise HTTPException(400, "ה-storyboard לא תקין")
+    else:
+        board = default_storyboard(len(photos), title=title, mood=mood if mood in MOODS else "neutral")
+    has_music = music is not None and bool(music.filename)
+    if has_music and Path(music.filename).suffix.lower() not in AUDIO:
+        raise HTTPException(400, f"סוג קובץ מוזיקה לא נתמך: {music.filename}")
+    for up in photos:
+        if Path(up.filename or "").suffix.lower() not in ALLOWED:
+            raise HTTPException(400, f"סוג קובץ לא נתמך: {up.filename}")
+
     jid = uuid.uuid4().hex[:12]
     folder = JOBS_DIR / jid / "in"
     folder.mkdir(parents=True)
+    try:
+        saved, track = await _save_uploads(photos, music if has_music else None, folder)
+    except HTTPException:
+        shutil.rmtree(JOBS_DIR / jid, ignore_errors=True)
+        raise
+    jobs[jid] = {"status": "queued", "message": "ממתין בתור", "created": time.time(),
+                 "storyboard": board.to_json()}
+    threading.Thread(target=_run, args=(jid, saved, board, track), daemon=True).start()
+    return {"id": jid, "storyboard": board.to_json()}
+
+
+async def _save_uploads(photos: list[UploadFile], music: UploadFile | None,
+                        folder: Path) -> tuple[list[Path], Path | None]:
     saved: list[Path] = []
     for i, up in enumerate(photos):  # keep the order the page sent
-        ext = Path(up.filename or "").suffix.lower()
-        if ext not in ALLOWED:
-            raise HTTPException(400, f"סוג קובץ לא נתמך: {up.filename}")
         data = await up.read()
         if len(data) > MAX_PHOTO_MB * 1024 * 1024:
             raise HTTPException(400, f"התמונה {up.filename} גדולה מ-{MAX_PHOTO_MB}MB")
-        dst = folder / f"{i:03d}{ext}"
+        dst = folder / f"{i:03d}{Path(up.filename or '').suffix.lower()}"
         dst.write_bytes(data)
         saved.append(dst)
-    jobs[jid] = {"status": "queued", "message": "ממתין בתור", "created": time.time()}
-    threading.Thread(target=_run, args=(jid, saved, title[:60]), daemon=True).start()
-    return {"id": jid}
+    track = None
+    if music is not None:
+        data = await music.read()
+        if len(data) > MAX_AUDIO_MB * 1024 * 1024:
+            raise HTTPException(400, f"קובץ המוזיקה גדול מ-{MAX_AUDIO_MB}MB")
+        track = folder.parent / f"music{Path(music.filename).suffix.lower()}"
+        track.write_bytes(data)
+    return saved, track
 
 
 def _video_path(jid: str) -> Path:
@@ -90,7 +126,7 @@ def _video_path(jid: str) -> Path:
 def job_status(jid: str) -> dict:
     job = jobs.get(jid)
     if job:
-        return {k: v for k, v in job.items() if k != "created"}
+        return {k: v for k, v in job.items() if k not in ("created", "storyboard")}
     if _video_path(jid).exists():  # rendered, even if this process didn't track it
         return {"status": "done", "message": "מוכן"}
     raise HTTPException(404, "לא נמצא. אולי השרת אותחל מחדש")

@@ -1,0 +1,86 @@
+"""The storyboard: what happens to each photo and between photos.
+
+It sits between planning and rendering. Today a few fixed rules fill it in;
+later the user edits it in the page, and an AI proposes it from the photos.
+The renderer only ever executes a storyboard, it never decides anything.
+"""
+from __future__ import annotations
+
+import json
+from dataclasses import asdict, dataclass, field
+
+MOTIONS = ("zoom_in", "zoom_out", "pan_left", "pan_right", "static")
+# A short, tasteful subset of ffmpeg's xfade transitions.
+TRANSITIONS = ("fade", "dissolve", "slideleft", "slideright", "wipeleft", "circleopen", "zoomin")
+MOODS = ("neutral", "nostalgic", "joyful")
+
+MIN_SECONDS, MAX_SECONDS, DEFAULT_SECONDS = 1.5, 6.0, 2.5
+MAX_CAPTION, MAX_TITLE = 40, 60
+
+
+@dataclass
+class Shot:
+    photo: int                      # index into the uploaded photos, in upload order
+    seconds: float = DEFAULT_SECONDS
+    motion: str = "zoom_in"
+    transition: str = "fade"        # into the next shot; ignored on the last one
+    caption: str = ""
+
+
+@dataclass
+class Storyboard:
+    title: str = ""
+    mood: str = "neutral"
+    shots: list[Shot] = field(default_factory=list)
+
+    def to_json(self) -> str:
+        return json.dumps(asdict(self), ensure_ascii=False)
+
+
+_DEFAULT_MOTIONS = ("zoom_in", "zoom_out", "pan_left", "zoom_in", "pan_right")
+
+
+def default_storyboard(photo_count: int, title: str = "", mood: str = "neutral") -> Storyboard:
+    shots = [Shot(photo=i, motion=_DEFAULT_MOTIONS[i % len(_DEFAULT_MOTIONS)])
+             for i in range(photo_count)]
+    return Storyboard(title=title[:MAX_TITLE], mood=mood if mood in MOODS else "neutral", shots=shots)
+
+
+def parse_storyboard(raw: str, photo_count: int) -> Storyboard:
+    """Read a storyboard sent by the page (or, later, by an AI) and make it safe.
+
+    Unknown values fall back to defaults instead of failing, so a sloppy AI
+    proposal still renders. Photos that are missing from it are appended.
+    """
+    data = json.loads(raw)
+    if not isinstance(data, dict):
+        raise ValueError("storyboard must be an object")
+    title = str(data.get("title", ""))[:MAX_TITLE]
+    mood = data.get("mood") if data.get("mood") in MOODS else "neutral"
+    shots: list[Shot] = []
+    seen: set[int] = set()
+    for item in data.get("shots", []) or []:
+        if not isinstance(item, dict):
+            continue
+        try:
+            photo = int(item.get("photo"))
+        except (TypeError, ValueError):
+            continue
+        if not 0 <= photo < photo_count or photo in seen:
+            continue
+        seen.add(photo)
+        try:
+            seconds = float(item.get("seconds", DEFAULT_SECONDS))
+        except (TypeError, ValueError):
+            seconds = DEFAULT_SECONDS
+        shots.append(Shot(
+            photo=photo,
+            seconds=min(max(seconds, MIN_SECONDS), MAX_SECONDS),
+            motion=item.get("motion") if item.get("motion") in MOTIONS else "zoom_in",
+            transition=item.get("transition") if item.get("transition") in TRANSITIONS else "fade",
+            caption=str(item.get("caption", ""))[:MAX_CAPTION],
+        ))
+    for photo in range(photo_count):
+        if photo not in seen:
+            shots.append(Shot(photo=photo, motion=_DEFAULT_MOTIONS[photo % len(_DEFAULT_MOTIONS)]))
+    return Storyboard(title=title, mood=mood, shots=shots)

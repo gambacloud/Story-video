@@ -26,9 +26,20 @@ Live app: `make-seret` on Heroku, auto-deploys on every push to `main`.
 - `app/main.py` saves the upload, renders in a background thread (Heroku cuts requests after 30 seconds), and the page polls for status.
 - One render at a time. Jobs live in `/tmp` and are deleted after 24 hours, or when the dyno restarts.
 
+## Storyboard
+
+Every render executes a storyboard (`app/storyboard.py`). The page sends `title` and `mood` and gets a default one; a client can also post a full `storyboard` JSON:
+
+```json
+{"title": "טיול לאיטליה", "mood": "nostalgic",
+ "shots": [{"photo": 0, "seconds": 2.5, "motion": "zoom_in", "transition": "slideleft", "caption": "רומא"}]}
+```
+
+Motions: zoom_in, zoom_out, pan_left, pan_right, static. Transitions: fade, dissolve, slideleft, slideright, wipeleft, circleopen, zoomin. Moods: neutral, nostalgic, joyful.
+
 ## Music
 
-Put a track you have the rights to at `app/assets/music.mp3`. It will be trimmed to the video's length and faded out. Without the file, the video is silent.
+The customer can attach a track on the page (mp3, m4a, wav, ogg, up to 15 MB). Otherwise `app/assets/music.mp3` is used if it exists. The track is trimmed to the video's length and faded out.
 
 ## Not yet
 

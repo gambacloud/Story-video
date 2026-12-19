@@ -14,7 +14,9 @@
   p.lead { margin:0; color:var(--muted); line-height:1.5; }
   .card { background:#fff; border:1px solid var(--line); border-radius:12px; padding:20px; display:flex; flex-direction:column; gap:14px; }
   label { font-weight:600; font-size:15px; }
-  input[type=text] { width:100%; padding:12px; border:1px solid var(--line); border-radius:8px; font-size:16px; }
+  input[type=text], select { width:100%; padding:12px; border:1px solid var(--line); border-radius:8px; font-size:16px; background:#fff; }
+  input[type=file]#music { font-size:15px; }
+  .hint { margin:-8px 0 0; font-size:13px; color:var(--muted); }
   .drop { border:2px dashed var(--line); border-radius:10px; padding:24px; text-align:center; color:var(--muted); cursor:pointer; }
   .drop:focus-within, .drop:hover { border-color:var(--accent); color:var(--accent); }
   .grid { display:grid; grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); gap:8px; }
@@ -41,6 +43,17 @@
   <div class="card">
     <label for="title">כותרת פתיחה (לא חובה)</label>
     <input id="title" type="text" maxlength="60" placeholder="למשל: יום הולדת 40 לדנה">
+
+    <label for="mood">אווירה</label>
+    <select id="mood">
+      <option value="neutral">טבעי</option>
+      <option value="nostalgic">נוסטלגי, גוון חם</option>
+      <option value="joyful">שמח, צבעים חיים</option>
+    </select>
+
+    <label for="music">מוזיקה (לא חובה)</label>
+    <input id="music" type="file" accept="audio/*,.mp3,.m4a,.wav,.ogg">
+    <p class="hint">רק שיר שמותר לכם להשתמש בו. הוא ייחתך לאורך הסרטון וייגמר בהדרגה.</p>
 
     <label class="drop" for="files">
       בחירת תמונות
@@ -102,6 +115,8 @@ $("go").onclick = async () => {
   $("status").textContent = "מעלה תמונות…";
   const form = new FormData();
   form.append("title", $("title").value);
+  form.append("mood", $("mood").value);
+  if ($("music").files[0]) form.append("music", $("music").files[0]);
   items.forEach((it) => form.append("photos", it.file));
   try {
     const res = await fetch("/api/jobs", { method: "POST", body: form });
