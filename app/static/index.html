@@ -35,6 +35,7 @@
   .status { color:var(--muted); min-height:1.4em; }
   .err { color:#a32d2d; }
   video { width:100%; border-radius:10px; background:#000; }
+  .ver { margin:0; text-align:center; font-size:12px; color:var(--muted); direction:ltr; }
   details.debug { background:#fff; border:1px dashed var(--line); border-radius:12px; padding:14px 16px; font-size:14px; }
   details.debug summary { cursor:pointer; font-weight:700; min-height:28px; }
   details.debug .sum { margin:10px 0; line-height:1.7; }
@@ -98,6 +99,7 @@
     <video id="video" controls playsinline></video>
     <a id="dl" class="dl" href="#">הורדת הסרטון</a>
   </div>
+  <p id="ver" class="ver"></p>
   <details id="debug" class="debug" hidden>
     <summary>מידע טכני (מצב בדיקה)</summary>
     <div id="debugSum" class="sum"></div>
@@ -110,9 +112,14 @@
 <script>
 const MAX = 30;
 let DEBUG = false;
+let CONFIG = {};
 fetch("/api/config").then((r) => r.json()).then((c) => {
+  CONFIG = c;
   DEBUG = !!c.debug;
   $("storyBox").hidden = !c.ai;
+  $("ver").textContent = c.debug
+    ? `v${c.version} · ${c.note} · AI: ${c.ai ? c.ai_model + " (" + c.ai_keys.join(", ") + ")" : "off, no ANTHROPIC_API_KEY"}`
+    : `v${c.version}`;
 }).catch(() => {});
 let items = [];  // {file, url}
 let manualOrder = false;  // once the customer moves a photo, keep their order
@@ -218,6 +225,7 @@ function showDebug(d) {
   const order = s.upload_order_matches_dates === null ? "אין מספיק תאריכים לבדוק"
     : s.upload_order_matches_dates ? "כן" : "לא, הסדר שונה מסדר הצילום";
   const lines = [
+    `גרסה: ${L("v" + (CONFIG.version ?? "?"))} · Claude: ${CONFIG.ai ? "פעיל" : "כבוי"}`,
     `תמונות: ${s.photos} · עם תאריך צילום: ${s.with_date} · עם מיקום: ${s.with_gps} · בלי EXIF בכלל: ${s.without_exif}`,
     `טווח צילום: ${L(s.first_taken)} עד ${L(s.last_taken)}`,
     `סדר ההעלאה תואם לתאריכים: ${order}`,

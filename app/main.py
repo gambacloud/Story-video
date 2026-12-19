@@ -14,6 +14,7 @@ from fastapi.responses import FileResponse, HTMLResponse
 
 from . import ai_storyboard, photo_meta
 from .render import render
+from .version import NOTE, VERSION
 from .storyboard import MOODS, default_storyboard, parse_storyboard
 
 JOBS_DIR = Path("/tmp/story-jobs")   # Heroku's disk is wiped on restart: fine for a demo
@@ -179,7 +180,12 @@ def job_video(jid: str, download: bool = False) -> FileResponse:
 
 @app.get("/api/config")
 def config() -> dict:
-    return {"debug": DEBUG, "ai": ai_storyboard.enabled()}
+    info = {"debug": DEBUG, "ai": ai_storyboard.enabled(), "version": VERSION}
+    if DEBUG:  # names of the key config vars found (never the values), and what's in this build
+        info["ai_keys"] = [name for name, _ in ai_storyboard._keys()]
+        info["ai_model"] = ai_storyboard.os.environ.get("AI_MODEL", "").strip() or ai_storyboard.DEFAULT_MODEL
+        info["note"] = NOTE
+    return info
 
 
 @app.get("/health")
