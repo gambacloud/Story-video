@@ -104,21 +104,27 @@
   a.dl { display:block; text-align:center; padding:12px; border:1px solid var(--line); color:var(--ink); border-radius:12px; text-decoration:none; font-weight:500; }
 
   .shots { display:flex; flex-direction:column; gap:10px; margin:0; padding:0; list-style:none; }
-  .shot { display:grid; grid-template-columns:72px minmax(0, 1fr); gap:12px; border:1px solid var(--line); border-radius:12px; padding:10px; }
-  .shot .pic { position:relative; }
-  .shot .pic img { width:72px; height:96px; object-fit:cover; border-radius:8px; display:block; }
-  .shot .pic .n { position:absolute; top:4px; right:4px; background:rgba(0,0,0,.62); color:#fff; font-size:12px; padding:0 7px; border-radius:99px; }
-  .shot .pic .mv { display:flex; justify-content:space-between; margin-top:4px; }
-  .shot .pic .mv button { border:1px solid var(--line); background:var(--card); color:var(--ink); border-radius:8px; width:34px; height:30px; cursor:pointer; }
-  .shot .body { display:flex; flex-direction:column; gap:8px; }
-  .shot .line { display:grid; gap:8px; grid-template-columns:minmax(0, 1fr) 128px; }
-  @media (max-width: 520px) { .shot .line { grid-template-columns:1fr; } }
-  .shot .line.solo { grid-template-columns:1fr; }
-  @media (max-width: 899px) { #mosaic { display:none !important; } #sideIntro:has(#demo[hidden]) { display:none; } }
-  .shot input[type=text], .shot select, .shot textarea { padding:8px 10px; font-size:15px; }
-  .shot .anim { display:flex; gap:8px; align-items:center; font-size:14px; min-height:32px; }
-  .shot .anim input { width:18px; height:18px; accent-color:var(--accent); }
+  .shot { border:1px solid var(--line); border-radius:12px; background:var(--card); }
+  .shot[open] { border-color:var(--accent); }
+  .shot summary { list-style:none; display:flex; align-items:center; gap:10px; padding:6px 8px; cursor:pointer; min-height:56px; }
+  .shot summary::-webkit-details-marker { display:none; }
+  .shot summary img { width:44px; height:44px; object-fit:cover; border-radius:8px; flex:none; }
+  .shot summary .n { flex:none; width:22px; text-align:center; font-size:13px; color:var(--muted); font-weight:700; }
+  .shot summary .txt { flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:15px; }
+  .shot summary .txt.empty { color:var(--muted); }
+  .shot summary .chips { flex:none; display:flex; gap:4px; font-size:12px; color:var(--muted); }
+  .shot summary .chips span { background:var(--soft); border-radius:99px; padding:1px 8px; }
+  .shot summary .chips .ai { background:color-mix(in srgb, var(--accent) 15%, var(--card)); color:var(--accent); }
+  .shot summary::after { content:"›"; flex:none; color:var(--muted); font-size:20px; transform:rotate(90deg); transition:transform .15s; }
+  .shot[open] summary::after { transform:rotate(-90deg); }
+  .shot .body { display:flex; flex-direction:column; gap:10px; padding:4px 12px 12px; }
+  .shot .body img.big { width:100%; max-height:240px; object-fit:contain; border-radius:10px; background:var(--soft); }
+  .shot .anim { display:flex; gap:8px; align-items:center; font-size:15px; min-height:40px; }
+  .shot .anim input { width:20px; height:20px; accent-color:var(--accent); }
   .shot textarea { direction:ltr; text-align:left; font-size:14px; }
+  .shot .mv { display:flex; gap:8px; }
+  .shot .mv button { flex:1; border:1px solid var(--line); background:var(--card); color:var(--ink); border-radius:10px; min-height:44px; font:inherit; cursor:pointer; }
+  .shot .mv button:disabled { opacity:.4; }
   .animbox { border:1px solid color-mix(in srgb, var(--accent) 40%, var(--line)); background:color-mix(in srgb, var(--accent) 5%, var(--card));
     border-radius:14px; padding:14px; display:flex; flex-direction:column; gap:10px; }
 
@@ -301,6 +307,7 @@ let manualOrder = false;
 let jobId = null;
 let board = null;     // the storyboard being edited
 let mode = "motion";
+let openShot = null;  // the photo open in the script editor
 let demoReady = false;  // a sample video at /demo.mp4, shown until the customer picks photos
 
 fetch("/api/config").then((r) => r.json()).then((c) => {
@@ -398,6 +405,7 @@ $("go").onclick = async () => {
     sent = items.slice();
     jobId = body.id;
     board = null;
+    openShot = null;
     $("status2").textContent = "";
     $("result").hidden = true;
     $("sideIntro").hidden = false;
@@ -464,39 +472,52 @@ function drawEditor() {
   const canAnimate = !!CONFIG.animate;
   $("shotsHint").textContent = canAnimate
     ? (mode === "continuous"
-        ? "אפשר לשנות כיתוב וסדר, ולכתוב באנגלית איך כל תמונה הופכת לבאה. התצוגה המקדימה מתעדכנת בחינם."
-        : `אפשר לשנות כיתוב, תנועה וסדר, ולסמן עד ${animLimit()} תמונות להנפשה. התצוגה המקדימה מתעדכנת בחינם.`)
-    : "אפשר לשנות כיתוב, תנועה וסדר. התצוגה המקדימה מתעדכנת בחינם.";
+        ? "לחיצה על תמונה פותחת אותה לעריכה."
+        : `לחיצה על תמונה פותחת אותה לעריכה. אפשר להנפיש עד ${animLimit()}.`)
+    : "לחיצה על תמונה פותחת אותה לעריכה.";
   const list = $("shots");
   list.replaceChildren();
   board.shots.forEach((shot, i) => {
     const li = document.createElement("li");
-    li.className = "shot";
     const last = i === board.shots.length - 1;
+    const role = i === 0 ? "כותרת" : last ? "סיום" : "";
     li.innerHTML = `
-      <div class="pic"><img alt=""><span class="n">${i + 1}</span>
-        <div class="mv"><button type="button" aria-label="מוקדם יותר">↑</button><button type="button" aria-label="מאוחר יותר">↓</button></div></div>
-      <div class="body">
-        <div class="line">
-          <input type="text" maxlength="40" placeholder="${i === 0 ? "הכותרת מופיעה כאן" : last ? "משפט הסיום מופיע כאן" : "כיתוב (לא חובה)"}" aria-label="כיתוב לתמונה ${i + 1}">
-          <select aria-label="תנועה">${Object.entries(MOTIONS).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select>
+      <details class="shot"${openShot === i ? " open" : ""}>
+        <summary><span class="n">${i + 1}</span><img alt=""><span class="txt"></span><span class="chips"></span></summary>
+        <div class="body">
+          <img class="big" alt="">
+          <div class="field cap"><label>כיתוב</label><input type="text" maxlength="40" placeholder="לא חובה"></div>
+          <div class="field mot"><label>תנועה</label><select>${Object.entries(MOTIONS).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select></div>
+          <label class="anim"><input type="checkbox"> <span>להנפיש עם AI</span></label>
+          <textarea rows="3" maxlength="300" placeholder="Describe the motion in English" aria-label="תיאור ההנפשה"></textarea>
+          <div class="mv"><button type="button">↑ מוקדם יותר</button><button type="button">↓ מאוחר יותר</button></div>
         </div>
-        <label class="anim"><input type="checkbox"> <span>להנפיש עם AI</span></label>
-        <textarea rows="2" maxlength="300" placeholder="Describe the motion in English" aria-label="תיאור ההנפשה"></textarea>
-      </div>`;
-    li.querySelector("img").src = sent[shot.photo]?.url ?? "";
-    const [cap, ] = li.querySelectorAll("input[type=text]");
+      </details>`;
+    const det = li.querySelector("details");
+    const url = sent[shot.photo]?.url ?? "";
+    li.querySelector("summary img").src = url;
+    li.querySelector("img.big").src = url;
+    const txt = li.querySelector(".txt");
+    const chips = li.querySelector(".chips");
+    const cap = li.querySelector(".cap input");
     const sel = li.querySelector("select");
     const chk = li.querySelector(".anim input");
     const prompt = li.querySelector("textarea");
     const [up, down] = li.querySelectorAll(".mv button");
+    const summarize = () => {
+      const text = role === "כותרת" ? (board.title || "כותרת הפתיחה") : role === "סיום" ? (board.closing || "משפט הסיום") : shot.caption;
+      txt.textContent = text || "ללא כיתוב";
+      txt.classList.toggle("empty", !text);
+      chips.innerHTML = (role ? `<span>${role}</span>` : "") + (shot.animate || mode === "continuous" && canAnimate ? `<span class="ai">✨</span>` : "");
+    };
+    summarize();
+    det.ontoggle = () => { if (det.open) { openShot = i; document.querySelectorAll(".shot[open]").forEach((d) => { if (d !== det) d.open = false; }); } else if (openShot === i) openShot = null; };
+    li.querySelector(".cap").hidden = !!role;  // the title and the closing line sit on the first and last photos
     cap.value = shot.caption ?? "";
-    cap.hidden = i === 0 || last;  // the title and the closing line sit on the first and last photos
-    li.querySelector(".line").classList.toggle("solo", cap.hidden || mode === "continuous");
-    cap.oninput = () => { shot.caption = cap.value; };
+    cap.oninput = () => { shot.caption = cap.value; summarize(); };
+    li.querySelector(".mot").hidden = mode === "continuous";
     sel.value = shot.motion;
     sel.oninput = () => { shot.motion = sel.value; };
-    sel.hidden = mode === "continuous";
     prompt.value = shot.prompt ?? "";
     prompt.oninput = () => { shot.prompt = prompt.value; };
     if (mode === "continuous") {
@@ -513,6 +534,7 @@ function drawEditor() {
         shot.animate = chk.checked;
         prompt.hidden = !chk.checked;
         if (chk.checked && !prompt.value) prompt.focus();
+        summarize();
         animInfo();
       };
     }
@@ -527,6 +549,7 @@ function drawEditor() {
 }
 function swap(i, j) {
   [board.shots[i], board.shots[j]] = [board.shots[j], board.shots[i]];
+  openShot = j;  // keep the moved photo open
   drawEditor();
 }
 function animInfo() {
@@ -545,6 +568,8 @@ function animInfo() {
   }
 }
 
+$("eTitle").oninput = () => { board.title = $("eTitle").value; const t = document.querySelector("#shots li:first-child .txt"); if (t) t.textContent = board.title || "כותרת הפתיחה"; };
+$("eClosing").oninput = () => { board.closing = $("eClosing").value; const t = document.querySelector("#shots li:last-child .txt"); if (t) t.textContent = board.closing || "משפט הסיום"; };
 function collect() {
   board.title = $("eTitle").value.trim();
   board.closing = $("eClosing").value.trim();
