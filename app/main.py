@@ -89,7 +89,7 @@ def _run(jid: str, board, ai: dict | None = None, with_clips: bool = False) -> N
                 board, report = ai_storyboard.propose(photos, ai["meta"], board, ai["description"],
                                                       ai["title"], keep_order=ai["keep_order"],
                                                       animate_max=ai["animate_max"],
-                                                      continuous=ai["continuous"])
+                                                      continuous=ai["continuous"], moments=ai["moments"])
                 if "debug" in job:
                     job["debug"]["ai"] = report
                 started = time.time()
@@ -144,8 +144,12 @@ async def create_job(photos: list[UploadFile] = File(...), title: str = Form("")
     has_music = music is not None and bool(music.filename)
     if has_music and Path(music.filename).suffix.lower() not in AUDIO:
         raise HTTPException(400, f"סוג קובץ מוזיקה לא נתמך: {music.filename}")
+    if mode not in ("motion", "moments", "continuous"):
+        mode = "motion"
     if mode == "continuous" and len(photos) > animate.continuous_max():
-        raise HTTPException(400, f"סרטון רציף בשלב הניסיון: עד {animate.continuous_max()} תמונות")
+        raise HTTPException(400, f"רצף בשלב הניסיון: עד {animate.continuous_max()} תמונות")
+    if mode == "moments" and len(photos) > animate.moments_max():
+        raise HTTPException(400, f"רגעים בשלב הניסיון: עד {animate.moments_max()} תמונות")
     for up in photos:
         if Path(up.filename or "").suffix.lower() not in ALLOWED:
             raise HTTPException(400, f"סוג קובץ לא נתמך: {up.filename}")
@@ -168,7 +172,7 @@ async def create_job(photos: list[UploadFile] = File(...), title: str = Form("")
                                    orientation=orientation)
     jobs[jid] = {"status": "queued", "message": "ממתין בתור", "created": time.time(),
                  "storyboard": board.to_json(), "photos": saved, "music": track,
-                 "mode": "continuous" if mode == "continuous" else "motion"}
+                 "mode": mode}
     if DEBUG:  # read before the render deletes the uploads
         jobs[jid]["debug"] = {"mode": mode, "summary": photo_meta.summarize(meta), "photos": meta,
                               "storyboard": json.loads(board.to_json()),
@@ -180,7 +184,8 @@ async def create_job(photos: list[UploadFile] = File(...), title: str = Form("")
         can_animate = animate.enabled()
         ai = {"meta": meta, "description": description[:500], "title": title[:60],
               "keep_order": order == "manual", "animate_max": animate.max_clips() if can_animate else 0,
-              "continuous": can_animate and mode == "continuous"}
+              "continuous": can_animate and mode == "continuous",
+              "moments": can_animate and mode == "moments"}
     threading.Thread(target=_run, args=(jid, board, ai), daemon=True).start()
     return {"id": jid, "storyboard": board.to_json()}
 
@@ -210,6 +215,9 @@ def rerender(jid: str, storyboard: str = Form(...), animate_now: str = Form(""),
             raise HTTPException(400, "צריך לסמן את האישור לשליחת התמונות להנפשה")
         if job["mode"] == "continuous":
             ai_storyboard._all_animated(board)
+        elif job["mode"] == "moments":
+            ai_storyboard._all_animated(board, continuous=False)
+            ai_storyboard._cap_animation(board, len(board.shots))
         else:
             ai_storyboard._cap_animation(board, animate.max_clips())
     threading.Thread(target=_run, args=(jid, board, None, with_clips), daemon=True).start()
@@ -276,6 +284,7 @@ def config() -> dict:
             info["animate_max"] = animate.max_clips()
     if info["animate"]:
         info["continuous_max"] = animate.continuous_max()
+        info["moments_max"] = animate.moments_max()
         info["animate_max"] = animate.max_clips()
         info["clip_seconds"] = animate.CLIP_SECONDS
         info["continuous_seconds"] = animate.continuous_seconds()

@@ -196,11 +196,13 @@
 
         <div id="modeBox" class="field" hidden>
           <span class="legend">סגנון</span>
-          <div class="choices row">
+          <div class="choices">
             <label class="choice"><input type="radio" name="mode" value="motion" checked>
-              <span><b>תמונות בתנועה</b>זום ומעברים</span></label>
+              <span><b>תנועה</b>זום ומעברים</span></label>
+            <label class="choice"><input type="radio" name="mode" value="moments">
+              <span><b>רגעים</b>כל תמונה חיה, ונשימה ביניהן</span></label>
             <label class="choice"><input type="radio" name="mode" value="continuous">
-              <span><b>רציף</b>כל תמונה הופכת לבאה</span></label>
+              <span><b>רצף</b>כל תמונה הופכת לבאה</span></label>
           </div>
         </div>
 
@@ -426,7 +428,10 @@ $("files").onchange = (e) => {
 $("go").onclick = async () => {
   mode = document.querySelector('input[name="mode"]:checked')?.value ?? "motion";
   if (mode === "continuous" && items.length > (CONFIG.continuous_max ?? 6)) {
-    return fail2(`צילום רציף בשלב הניסיון: עד ${CONFIG.continuous_max ?? 6} תמונות. אפשר להסיר תמונות בשלב 1.`);
+    return fail2(`רצף בשלב הניסיון: עד ${CONFIG.continuous_max ?? 6} תמונות. אפשר להסיר תמונות בשלב 1.`);
+  }
+  if (mode === "moments" && items.length > (CONFIG.moments_max ?? 10)) {
+    return fail2(`רגעים בשלב הניסיון: עד ${CONFIG.moments_max ?? 10} תמונות. אפשר להסיר תמונות בשלב 1.`);
   }
   $("go").disabled = true;
   $("status2").className = "status";
@@ -507,13 +512,14 @@ function done(job) {
 }
 
 // ---------- the script editor ----------
-function animLimit() { return mode === "continuous" ? Infinity : (CONFIG.animate_max ?? 2); }
+const allAnimated = () => mode === "continuous" || mode === "moments";  // every photo becomes a clip
+function animLimit() { return allAnimated() ? Infinity : (CONFIG.animate_max ?? 2); }
 function drawEditor() {
   $("eTitle").value = board.title ?? "";
   $("eClosing").value = board.closing ?? "";
   const canAnimate = !!CONFIG.animate;
   $("shotsHint").textContent = canAnimate
-    ? (mode === "continuous"
+    ? (allAnimated()
         ? "לחיצה על תמונה פותחת אותה לעריכה."
         : `לחיצה על תמונה פותחת אותה לעריכה. אפשר להנפיש עד ${animLimit()}.`)
     : "לחיצה על תמונה פותחת אותה לעריכה.";
@@ -555,22 +561,22 @@ function drawEditor() {
       const text = role === "כותרת" ? (board.title || "כותרת הפתיחה") : role === "סיום" ? (board.closing || "משפט הסיום") : shot.caption;
       txt.textContent = text || "ללא כיתוב";
       txt.classList.toggle("empty", !text);
-      chips.innerHTML = (advice ? `<span class="wn">!</span>` : "") + (role ? `<span>${role}</span>` : "") + (shot.animate || mode === "continuous" && canAnimate ? `<span class="ai">✨</span>` : "");
+      chips.innerHTML = (advice ? `<span class="wn">!</span>` : "") + (role ? `<span>${role}</span>` : "") + (shot.animate || allAnimated() && canAnimate ? `<span class="ai">✨</span>` : "");
     };
     summarize();
     det.ontoggle = () => { if (det.open) { openShot = i; document.querySelectorAll(".shot[open]").forEach((d) => { if (d !== det) d.open = false; }); } else if (openShot === i) openShot = null; };
     li.querySelector(".cap").hidden = !!role;  // the title and the closing line sit on the first and last photos
     cap.value = shot.caption ?? "";
     cap.oninput = () => { shot.caption = cap.value; summarize(); };
-    li.querySelector(".mot").hidden = mode === "continuous";
+    li.querySelector(".mot").hidden = allAnimated();
     sel.value = shot.motion;
     sel.oninput = () => { shot.motion = sel.value; };
     prompt.value = shot.prompt ?? "";
     prompt.oninput = () => { shot.prompt = prompt.value; };
-    if (mode === "continuous") {
+    if (allAnimated()) {
       chk.parentElement.hidden = true;
       prompt.hidden = !canAnimate;
-      prompt.placeholder = last ? "How the last photo moves" : "How this photo turns into the next one";
+      prompt.placeholder = mode === "moments" || last ? "What happens in this photo" : "How this photo turns into the next one";
     } else {
       chk.parentElement.hidden = !canAnimate;
       chk.checked = !!shot.animate;
@@ -601,10 +607,10 @@ function swap(i, j) {
 }
 function animInfo() {
   const price = CONFIG.price_per_second;
-  if (mode === "continuous") {
-    const secs = CONFIG.continuous_seconds ?? 3;
+  if (allAnimated()) {
+    const secs = mode === "continuous" ? (CONFIG.continuous_seconds ?? 3) : (CONFIG.clip_seconds ?? 5);
     const n = board.shots.length;
-    $("animInfo").textContent = `כל ${n} התמונות יונפשו, כל אחת אל הבאה.`
+    $("animInfo").textContent = (mode === "continuous" ? `כל ${n} התמונות יונפשו, כל אחת אל הבאה.` : `כל ${n} התמונות יונפשו, כל אחת לעצמה.`)
       + (price ? ` עלות משוערת: $${(n * secs * price).toFixed(2)}.` : "") + " כמה דקות.";
   } else {
     const n = board.shots.filter((s) => s.animate).length;
@@ -655,7 +661,7 @@ function showDebug(d) {
   const order = s.upload_order_matches_dates === null ? "אין מספיק תאריכים לבדוק"
     : s.upload_order_matches_dates ? "כן" : "לא, הסדר שונה מסדר הצילום";
   const lines = [
-    `גרסה: ${L("v" + (CONFIG.version ?? "?"))} · Claude: ${CONFIG.ai ? "פעיל" : "כבוי"} · מצב: ${d.mode === "continuous" ? "רציף" : "תנועה"}`,
+    `גרסה: ${L("v" + (CONFIG.version ?? "?"))} · Claude: ${CONFIG.ai ? "פעיל" : "כבוי"} · מצב: ${({ continuous: "רצף", moments: "רגעים" })[d.mode] ?? "תנועה"}`,
     `תמונות: ${s.photos} · עם תאריך צילום: ${s.with_date} · עם מיקום: ${s.with_gps} · בלי EXIF בכלל: ${s.without_exif}`,
     `טווח צילום: ${L(s.first_taken)} עד ${L(s.last_taken)}`,
     `סדר ההעלאה תואם לתאריכים: ${order}`,

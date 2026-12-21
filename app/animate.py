@@ -110,6 +110,14 @@ def resolution() -> str:
     return value if value in ("480P", "768P", "1080P") else "768P"
 
 
+def moments_max() -> int:
+    """Trial cap on photos in moments mode (every photo becomes a 5 s clip). MOMENTS_MAX_PHOTOS, default 10."""
+    try:
+        return max(1, int(os.environ.get("MOMENTS_MAX_PHOTOS", "10")))
+    except ValueError:
+        return 10
+
+
 def continuous_max() -> int:
     try:
         return max(2, min(int(os.environ.get("CONTINUOUS_MAX_PHOTOS", "6")), 30))

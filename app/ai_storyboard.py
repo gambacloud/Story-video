@@ -76,6 +76,7 @@ Rules:
 - Animate: you will be told how many photos may be brought to life with an AI video model (it may be zero).
   Pick the ones where gentle motion adds the most feeling: one to three people, water, sky, wind, a face that can smile or turn.
   Avoid large groups, small faces, text or signs, and busy crowds: those distort.
+  Avoid the words gentle, slow, slight and subtle in prompts: they make the model hold still.
   For each, "prompt" is one English sentence describing clear, natural motion that a viewer notices at once
   (people turn, laugh, gesture or walk; water flows; leaves and hair move) plus a confident camera move, for example
   "the mother turns toward the camera and laughs, the wind lifts her hair, the camera pushes in toward her face".
@@ -163,13 +164,28 @@ Ignore the animation limit: every shot gets "animate": true and a "prompt".
 """
 
 
-def _all_animated(board: Storyboard) -> None:
-    """Continuous mode: every shot is a clip. A shot Claude left without a prompt gets a safe one."""
+MOMENTS_NOTE = """MODE: moments. Every photo becomes its own short living clip (about 4 seconds), and ordinary soft
+transitions join them, so each moment breathes on its own. Ignore the animation limit: every shot gets "animate": true
+and a "prompt" about THIS photo only (nothing about the next photo).
+- One big, explicit action per clip, with strong verbs: not "smiles" but "bursts out laughing and turns to the camera";
+  not "sits" but "stands up and walks toward the camera". Add a defined camera move (push in, orbit, crane up, pull back)
+  and life around the people (wind in hair and clothes, water, leaves, people in the background).
+- Never use the words gentle, slow, slight, subtle or calm: they make the model hold still.
+- "seconds": 3.5 to 4.5. "transition": fade or dissolve, a soft pause between moments.
+"""
+
+
+def _all_animated(board: Storyboard, continuous: bool = True) -> None:
+    """Continuous and moments modes: every shot is a clip. A shot Claude left without a prompt gets a safe one."""
     for n, shot in enumerate(board.shots):
         shot.animate = True
         if not shot.prompt.strip():
-            shot.prompt = ("gentle natural motion, slow camera drift, ending calmly" if n == len(board.shots) - 1
-                           else "the scene moves gently and flows naturally into the next moment, slow camera move")
+            if not continuous:
+                shot.prompt = "the people turn toward the camera and laugh, wind moves hair and clothes, the camera pushes in"
+            elif n == len(board.shots) - 1:
+                shot.prompt = "natural motion, the camera drifts in, ending on a still frame"
+            else:
+                shot.prompt = "the scene moves and flows into the next moment, the camera pushes forward"
 
 
 def _cap_animation(board: Storyboard, limit: int) -> None:
@@ -198,7 +214,8 @@ def _hybrid_order(shots: list, given: list[int], keep_order: bool) -> list:
 
 def propose(photos: list[Path], meta: list[dict], fallback: Storyboard,
             description: str, title: str, keep_order: bool = False,
-            animate_max: int = 0, continuous: bool = False) -> tuple[Storyboard, dict]:
+            animate_max: int = 0, continuous: bool = False,
+            moments: bool = False) -> tuple[Storyboard, dict]:
     """Return (storyboard, report). On any failure the fallback comes back, with the error in the report."""
     model = os.environ.get("AI_MODEL", "").strip() or DEFAULT_MODEL
     report: dict = {"model": model}
@@ -209,7 +226,7 @@ def propose(photos: list[Path], meta: list[dict], fallback: Storyboard,
             f"Customer's title: {title.strip() or '(none, write one)'}\n"
             + ("The customer arranged the order by hand: keep it exactly.\n" if keep_order else "")
             + f"Canvas: {fallback.orientation} ({'16:9, watched on a TV' if fallback.orientation == 'landscape' else '9:16, watched on a phone'}).\n"
-            + (CONTINUOUS_NOTE if continuous else f"Photos you may animate: {animate_max}.\n")
+            + (CONTINUOUS_NOTE if continuous else MOMENTS_NOTE if moments else f"Photos you may animate: {animate_max}.\n")
             + "Photos follow in the suggested order. Each is introduced by its number, date taken and size.")}]
         for shot in fallback.shots:
             info = meta[shot.photo]
@@ -251,13 +268,16 @@ def propose(photos: list[Path], meta: list[dict], fallback: Storyboard,
         if title.strip():
             raw["title"] = title.strip()  # the customer's own title always wins
         raw["orientation"] = fallback.orientation  # the customer's choice, not Claude's
-        if animate_max or continuous:
+        if animate_max or continuous or moments:
             report["animate_prompts"] = {str(x.get("photo")): x.get("prompt", "") for x in raw.get("shots", [])
                                          if isinstance(x, dict) and x.get("animate")}
         board = parse_storyboard(json.dumps(raw, ensure_ascii=False), len(photos))
         board.shots = _hybrid_order(board.shots, [s.photo for s in fallback.shots], keep_order)
         if continuous:
             _all_animated(board)
+        elif moments:
+            _all_animated(board, continuous=False)
+            _cap_animation(board, len(board.shots))  # every clip gets 3.5 to 4.5 s on screen
         else:
             _cap_animation(board, animate_max)
         report["why"] = {str(s.get("photo")): s.get("why", "") for s in raw.get("shots", []) if isinstance(s, dict)}
