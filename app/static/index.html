@@ -4,45 +4,126 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>סרטון סיפור מתמונות</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;700;800&family=Frank+Ruhl+Libre:wght@700&display=swap" rel="stylesheet">
 <style>
-  :root { color-scheme: light dark; --ink:#1c1c1a; --muted:#5c5c57; --line:#d9d6cc; --accent:#0f5c63; --bg:#f7f6f2;
-          --card:#ffffff; --err:#a32d2d; --warn:#854f0b; }
+  :root { color-scheme: light dark;
+    --ink:#22201c; --muted:#6b675e; --line:#e4dfd3; --soft:#f1ece1; --accent:#b4532a; --accent-ink:#fff;
+    --bg:#faf7f1; --card:#ffffff; --err:#a32d2d; --warn:#854f0b; --shadow:0 1px 2px rgba(40,30,10,.06), 0 8px 24px rgba(40,30,10,.06); }
   @media (prefers-color-scheme: dark) {
-    :root { --ink:#ecebe6; --muted:#a6a59e; --line:#3a3a36; --accent:#5fb3bb; --bg:#151513;
-            --card:#1f1f1c; --err:#f09595; --warn:#efb562; }
+    :root { --ink:#efebe3; --muted:#a8a296; --line:#36332d; --soft:#25231f; --accent:#e58a5f; --accent-ink:#1a1714;
+      --bg:#141311; --card:#1d1b18; --err:#f09595; --warn:#efb562; --shadow:none; }
   }
-  * { box-sizing: border-box; }
-  [hidden] { display: none !important; }
-  body { margin:0; background:var(--bg); color:var(--ink); font-family: system-ui, "Segoe UI", Arial, sans-serif; }
-  main { max-width: 640px; margin: 0 auto; padding: 32px 20px 64px; display:flex; flex-direction:column; gap:20px; }
-  h1 { margin:0; font-size: 30px; }
-  p.lead { margin:0; color:var(--muted); line-height:1.5; }
-  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:20px; display:flex; flex-direction:column; gap:14px; }
-  label { font-weight:600; font-size:15px; }
-  textarea { width:100%; padding:12px; border:1px solid var(--line); border-radius:8px; font-size:16px; font-family:inherit; resize:vertical; background:var(--card); color:var(--ink); }
-  .modes { border:1px solid var(--line); border-radius:8px; padding:10px 12px; display:flex; flex-direction:column; gap:6px; }
-  .modes legend { font-weight:600; font-size:15px; padding:0 4px; }
-  .consent { display:flex; gap:10px; align-items:flex-start; font-weight:400; font-size:14px; line-height:1.5; min-height:44px; }
-  .consent input { width:22px; height:22px; margin-top:2px; flex:none; }
-  #storyBox { display:flex; flex-direction:column; gap:14px; }
-  input[type=text], select { width:100%; padding:12px; border:1px solid var(--line); border-radius:8px; font-size:16px; background:var(--card); color:var(--ink); }
-  input[type=file]#music { font-size:15px; }
-  .hint { margin:-8px 0 0; font-size:13px; color:var(--muted); }
-  .drop { border:2px dashed var(--line); border-radius:10px; padding:24px; text-align:center; color:var(--muted); cursor:pointer; }
-  .drop:focus-within, .drop:hover { border-color:var(--accent); color:var(--accent); }
-  .grid { display:grid; grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); gap:8px; }
-  .thumb { position:relative; aspect-ratio: 3/4; border-radius:8px; overflow:hidden; border:1px solid var(--line); background:var(--line); }
+  * { box-sizing:border-box; }
+  [hidden] { display:none !important; }
+  body { margin:0; background:var(--bg); color:var(--ink); font-family:Heebo, system-ui, "Segoe UI", Arial, sans-serif; font-size:16px; line-height:1.5; }
+  .wrap { max-width:1100px; margin:0 auto; padding:20px 16px 64px; }
+
+  header.hero { display:flex; flex-direction:column; gap:6px; padding:12px 0 18px; }
+  .brand { font-family:"Frank Ruhl Libre", Heebo, serif; font-size:clamp(28px, 5vw, 42px); margin:0; line-height:1.1; }
+  .brand em { font-style:normal; color:var(--accent); }
+  .lead { margin:0; color:var(--muted); max-width:560px; }
+
+  nav.steps { display:flex; gap:6px; margin:4px 0 18px; padding:0; list-style:none; }
+  nav.steps button { flex:1; display:flex; align-items:center; gap:8px; justify-content:center; border:1px solid var(--line);
+    background:var(--card); color:var(--muted); border-radius:99px; padding:8px 10px; font:inherit; font-size:14px; cursor:pointer; min-height:44px; }
+  nav.steps button b { display:inline-grid; place-items:center; width:24px; height:24px; border-radius:50%; background:var(--soft); color:var(--muted); font-size:13px; }
+  nav.steps button[aria-current="step"] { border-color:var(--accent); color:var(--ink); font-weight:700; }
+  nav.steps button[aria-current="step"] b { background:var(--accent); color:var(--accent-ink); }
+  nav.steps button:disabled { opacity:.55; cursor:default; }
+
+  .layout { display:grid; gap:20px; align-items:start; }
+  @media (min-width: 900px) {
+    .layout { grid-template-columns: minmax(0, 1fr) 380px; }
+    aside.side { position:sticky; top:16px; }
+  }
+  @media (max-width: 899px) { .layout.video-first aside.side { order:-1; } }
+
+  .card { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:20px; box-shadow:var(--shadow);
+    display:flex; flex-direction:column; gap:16px; }
+  .card h2 { margin:0; font-size:20px; }
+  .card h2 small { display:block; font-size:14px; font-weight:400; color:var(--muted); margin-top:2px; }
+  .field { display:flex; flex-direction:column; gap:6px; }
+  .field > label, .legend { font-weight:700; font-size:15px; }
+  .hint { margin:0; font-size:13px; color:var(--muted); }
+  input[type=text], select, textarea { width:100%; padding:11px 12px; border:1px solid var(--line); border-radius:10px; font:inherit; font-size:16px;
+    background:var(--card); color:var(--ink); }
+  textarea { resize:vertical; }
+  input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-visible, .drop:focus-within { outline:2px solid var(--accent); outline-offset:1px; }
+  .two { display:grid; gap:16px; }
+  @media (min-width: 600px) { .two { grid-template-columns:1fr 1fr; } }
+
+  .choices { display:grid; gap:8px; }
+  @media (min-width: 600px) { .choices.row { grid-template-columns:1fr 1fr; } }
+  .choice { display:flex; gap:10px; align-items:flex-start; border:1px solid var(--line); border-radius:12px; padding:10px 12px; cursor:pointer; min-height:44px; font-size:14px; }
+  .choice:has(input:checked) { border-color:var(--accent); background:color-mix(in srgb, var(--accent) 7%, var(--card)); }
+  .choice input { width:20px; height:20px; margin-top:2px; flex:none; accent-color:var(--accent); }
+  .choice b { display:block; font-size:15px; }
+  .choice span { color:var(--muted); }
+  .choice b + span, .choice span span { color:inherit; }
+
+  details.more { border-top:1px solid var(--line); padding-top:12px; }
+  details.more summary { cursor:pointer; font-weight:700; color:var(--accent); min-height:32px; }
+  details.more[open] summary { margin-bottom:12px; }
+  details.more .inner { display:flex; flex-direction:column; gap:16px; }
+
+  .drop { display:flex; flex-direction:column; align-items:center; gap:4px; border:2px dashed var(--line); border-radius:14px; padding:28px 16px;
+    text-align:center; color:var(--muted); cursor:pointer; background:var(--soft); }
+  .drop strong { color:var(--ink); font-size:17px; }
+  .drop:hover { border-color:var(--accent); }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(84px, 1fr)); gap:8px; }
+  .thumb { position:relative; aspect-ratio:3/4; border-radius:10px; overflow:hidden; background:var(--soft); }
   .thumb img { width:100%; height:100%; object-fit:cover; display:block; }
-  .thumb .n { position:absolute; top:4px; right:4px; background:rgba(0,0,0,.65); color:#fff; font-size:12px; padding:1px 6px; border-radius:99px; }
-  .thumb .ctl { position:absolute; bottom:0; inset-inline:0; display:flex; justify-content:space-between; background:rgba(0,0,0,.55); }
-  .thumb button { background:none; border:0; color:#fff; font-size:16px; min-width:44px; min-height:32px; cursor:pointer; }
-  .go { background:var(--accent); color:var(--bg); border:0; border-radius:10px; padding:14px; font-size:17px; font-weight:700; cursor:pointer; min-height:48px; }
-  .go:disabled { opacity:.5; cursor:default; }
-  .status { color:var(--muted); min-height:1.4em; }
+  .thumb .n { position:absolute; top:4px; right:4px; background:rgba(0,0,0,.62); color:#fff; font-size:12px; padding:0 7px; border-radius:99px; }
+  .thumb .ctl { position:absolute; bottom:0; inset-inline:0; display:flex; justify-content:space-between; background:linear-gradient(transparent, rgba(0,0,0,.65)); }
+  .thumb .ctl button { background:none; border:0; color:#fff; font-size:16px; min-width:36px; min-height:36px; cursor:pointer; }
+
+  .bar { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+  .go { background:var(--accent); color:var(--accent-ink); border:0; border-radius:12px; padding:13px 20px; font:inherit; font-size:17px; font-weight:700;
+    cursor:pointer; min-height:48px; flex:1; }
+  .ghost { background:transparent; color:var(--ink); border:1px solid var(--line); border-radius:12px; padding:12px 18px; font:inherit; font-weight:500;
+    cursor:pointer; min-height:48px; }
+  .go:disabled, .ghost:disabled { opacity:.5; cursor:default; }
+  .status { color:var(--muted); min-height:1.5em; margin:0; }
   .err { color:var(--err); }
-  video { width:100%; border-radius:10px; background:#000; }
-  .ver { margin:0; text-align:center; font-size:12px; color:var(--muted); direction:ltr; }
-  details.debug { background:var(--card); border:1px dashed var(--line); border-radius:12px; padding:14px 16px; font-size:14px; }
+  .busy { height:4px; border-radius:4px; background:var(--soft); overflow:hidden; }
+  .busy::after { content:""; display:block; height:100%; width:35%; background:var(--accent); border-radius:4px; animation:slide 1.4s ease-in-out infinite; }
+  @keyframes slide { from { transform:translateX(120%); } to { transform:translateX(-300%); } }
+  @media (prefers-reduced-motion: reduce) { .busy::after { animation:none; width:100%; opacity:.4; } }
+
+  aside.side .card { gap:12px; }
+  #demo { width:100%; max-height:60vh; border-radius:12px; background:#000; display:block; }
+  aside.side video { width:100%; max-height:70vh; border-radius:12px; background:#000; display:block; }
+  .badge { display:inline-block; align-self:flex-start; font-size:12.5px; font-weight:700; padding:3px 10px; border-radius:99px; background:var(--soft); color:var(--muted); }
+  .badge.ai { background:color-mix(in srgb, var(--accent) 15%, var(--card)); color:var(--accent); }
+  .mosaic { display:grid; grid-template-columns:repeat(3, 1fr); gap:4px; border-radius:12px; overflow:hidden; }
+  .mosaic img { width:100%; aspect-ratio:1; object-fit:cover; display:block; }
+  .tips { margin:0; padding-inline-start:18px; color:var(--muted); font-size:14px; display:flex; flex-direction:column; gap:6px; }
+  .share-links { display:flex; flex-direction:column; gap:8px; }
+  a.dl { display:block; text-align:center; padding:12px; border:1px solid var(--line); color:var(--ink); border-radius:12px; text-decoration:none; font-weight:500; }
+
+  .shots { display:flex; flex-direction:column; gap:10px; margin:0; padding:0; list-style:none; }
+  .shot { display:grid; grid-template-columns:72px minmax(0, 1fr); gap:12px; border:1px solid var(--line); border-radius:12px; padding:10px; }
+  .shot .pic { position:relative; }
+  .shot .pic img { width:72px; height:96px; object-fit:cover; border-radius:8px; display:block; }
+  .shot .pic .n { position:absolute; top:4px; right:4px; background:rgba(0,0,0,.62); color:#fff; font-size:12px; padding:0 7px; border-radius:99px; }
+  .shot .pic .mv { display:flex; justify-content:space-between; margin-top:4px; }
+  .shot .pic .mv button { border:1px solid var(--line); background:var(--card); color:var(--ink); border-radius:8px; width:34px; height:30px; cursor:pointer; }
+  .shot .body { display:flex; flex-direction:column; gap:8px; }
+  .shot .line { display:grid; gap:8px; grid-template-columns:minmax(0, 1fr) 128px; }
+  @media (max-width: 520px) { .shot .line { grid-template-columns:1fr; } }
+  .shot .line.solo { grid-template-columns:1fr; }
+  @media (max-width: 899px) { #mosaic { display:none !important; } #sideIntro:has(#demo[hidden]) { display:none; } }
+  .shot input[type=text], .shot select, .shot textarea { padding:8px 10px; font-size:15px; }
+  .shot .anim { display:flex; gap:8px; align-items:center; font-size:14px; min-height:32px; }
+  .shot .anim input { width:18px; height:18px; accent-color:var(--accent); }
+  .shot textarea { direction:ltr; text-align:left; font-size:14px; }
+  .animbox { border:1px solid color-mix(in srgb, var(--accent) 40%, var(--line)); background:color-mix(in srgb, var(--accent) 5%, var(--card));
+    border-radius:14px; padding:14px; display:flex; flex-direction:column; gap:10px; }
+
+  .ver { margin:28px 0 0; text-align:center; font-size:12px; color:var(--muted); direction:ltr; }
+  details.debug { background:var(--card); border:1px dashed var(--line); border-radius:12px; padding:14px 16px; font-size:14px; margin-top:16px; }
   details.debug summary { cursor:pointer; font-weight:700; min-height:28px; }
   details.debug .sum { margin:10px 0; line-height:1.7; }
   details.debug .tbl { overflow-x:auto; }
@@ -50,79 +131,152 @@
   details.debug th, details.debug td { border-bottom:1px solid var(--line); padding:5px 6px; text-align:start; white-space:nowrap; }
   details.debug .warn { color:var(--warn); }
   details.debug td.ltr { direction:ltr; text-align:right; unicode-bidi:isolate; }
-  .share-links { display:flex; flex-direction:column; gap:10px; }
-  a.dl { display:inline-block; text-align:center; padding:12px; border:1px solid var(--accent); color:var(--accent); border-radius:10px; text-decoration:none; font-weight:700; }
 </style>
 </head>
 <body>
-<main>
-  <div>
-    <h1>סרטון סיפור מתמונות</h1>
-    <p class="lead">בוחרים עד 30 תמונות ומקבלים סרטון קצר עם תנועה עדינה ומעברים. התמונות מסודרות לפי תאריך הצילום, אלא אם הזזתם אותן ידנית.</p>
-  </div>
+<div class="wrap">
+  <header class="hero">
+    <h1 class="brand">מהתמונות <em>לסרט</em></h1>
+    <p class="lead">בוחרים תמונות, מקבלים סרטון קצר ומרגש.</p>
+  </header>
 
-  <div class="card">
-    <label for="title">כותרת פתיחה (לא חובה)</label>
-    <input id="title" type="text" maxlength="60" placeholder="למשל: יום הולדת 40 לדנה">
+  <nav class="steps" aria-label="שלבים">
+    <button type="button" data-step="1" aria-current="step"><b>1</b>תמונות</button>
+    <button type="button" data-step="2" disabled><b>2</b>הסיפור</button>
+    <button type="button" data-step="3" disabled><b>3</b>סרטון</button>
+  </nav>
 
-    <div id="storyBox" hidden>
-      <label for="description">ספרו על הסרטון במשפט או שניים</label>
-      <textarea id="description" rows="3" maxlength="500" placeholder="למשל: טיול שורשים לפולין, אמא ושני בנים, בעקבות סבא שנולד בלודז'"></textarea>
-      <p class="hint">את התאריכים אנחנו לוקחים מהתמונות. כתבו מה שאין בהן: לאן, מי, ולמה.</p>
+  <div id="layout" class="layout">
+    <div>
+      <!-- Step 1: photos -->
+      <section id="step1" class="card">
+        <h2>בחירת תמונות<small>עד 30. מסודרות לפי תאריך הצילום.</small></h2>
+        <label class="drop" for="files">
+          <strong>בחירת תמונות</strong>
+          <span>מהגלריה או מהמחשב</span>
+          <input id="files" type="file" accept="image/jpeg,image/png,image/webp" multiple hidden>
+        </label>
+        <div id="grid" class="grid" aria-live="polite"></div>
+        <div class="bar"><button id="toStory" class="go" type="button" disabled>המשך</button></div>
+        <p id="status1" class="status" role="status"></p>
+      </section>
+
+      <!-- Step 2: the story -->
+      <section id="step2" class="card" hidden>
+        <h2>הסיפור</h2>
+        <div class="field">
+          <label for="title">כותרת פתיחה</label>
+          <input id="title" type="text" maxlength="60" placeholder="אם תשאירו ריק, נציע כותרת">
+        </div>
+        <div id="storyBox" class="field" hidden>
+          <label for="description">במשפט: מי, לאן ולמה</label>
+          <textarea id="description" rows="3" maxlength="500" placeholder="למשל: טיול שורשים לפולין, אמא ושני בנים, בעקבות סבא שנולד בלודז'"></textarea>
+        </div>
+
+        <div class="field">
+          <span class="legend">איפה יראו את הסרטון?</span>
+          <div class="choices row">
+            <label class="choice"><input type="radio" name="orientation" value="portrait" checked>
+              <span><b>טלפון</b>מאונך</span></label>
+            <label class="choice"><input type="radio" name="orientation" value="landscape">
+              <span><b>מסך גדול</b>מאוזן</span></label>
+          </div>
+        </div>
+
+        <div id="modeBox" class="field" hidden>
+          <span class="legend">סגנון</span>
+          <div class="choices row">
+            <label class="choice"><input type="radio" name="mode" value="motion" checked>
+              <span><b>תמונות בתנועה</b>זום ומעברים</span></label>
+            <label class="choice"><input type="radio" name="mode" value="continuous">
+              <span><b>רציף</b>כל תמונה הופכת לבאה</span></label>
+          </div>
+        </div>
+
+        <details class="more">
+          <summary>אווירה ומוזיקה</summary>
+          <div class="inner two">
+            <div class="field">
+              <label for="mood">אווירה</label>
+              <select id="mood">
+                <option value="neutral">טבעי</option>
+                <option value="nostalgic">נוסטלגי, גוון חם</option>
+                <option value="joyful">שמח, צבעים חיים</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="music">מוזיקה</label>
+              <input id="music" type="file" accept="audio/*,.mp3,.m4a,.wav,.ogg">
+              <p class="hint">רק שיר שמותר לכם להשתמש בו.</p>
+            </div>
+          </div>
+        </details>
+
+        <div class="bar">
+          <button id="back1" class="ghost" type="button">חזרה</button>
+          <button id="go" class="go" type="button">לתסריט ולתצוגה מקדימה</button>
+        </div>
+        <p id="status2" class="status" role="status"></p>
+      </section>
+
+      <!-- Step 3: script and video -->
+      <section id="step3" class="card" hidden>
+        <h2 id="s3title">כותבים תסריט<small id="s3sub">זה לוקח כחצי דקה עד דקה.</small></h2>
+        <div id="busy" class="busy" aria-hidden="true"></div>
+        <p id="status" class="status" role="status"></p>
+
+        <div id="editor" hidden>
+          <div class="two">
+            <div class="field"><label for="eTitle">כותרת פתיחה</label><input id="eTitle" type="text" maxlength="60"></div>
+            <div class="field"><label for="eClosing">משפט סיום</label><input id="eClosing" type="text" maxlength="50"></div>
+          </div>
+          <div class="field" style="margin-top:16px">
+            <span class="legend">התמונות לפי הסדר</span>
+            <p id="shotsHint" class="hint">אפשר לשנות כיתוב, תנועה וסדר. התצוגה המקדימה מתעדכנת בחינם.</p>
+            <ol id="shots" class="shots"></ol>
+          </div>
+          <div class="bar" style="margin-top:16px">
+            <button id="refresh" class="ghost" type="button">עדכון התצוגה המקדימה</button>
+          </div>
+
+          <div id="animBox" class="animbox" hidden style="margin-top:16px">
+            <span class="legend">הנפשה עם AI</span>
+            <p id="animInfo" class="hint"></p>
+            <label class="choice"><input id="consent" type="checkbox">
+              <span>אני מאשר/ת לשלוח את התמונות המסומנות לשירות הנפשה חיצוני, fal.ai. אחרי הסרטון הסופי התמונות נמחקות מהשרת שלנו.</span></label>
+            <button id="animateBtn" class="go" type="button">הנפשה וסרטון סופי</button>
+          </div>
+        </div>
+      </section>
     </div>
 
-    <fieldset id="modeBox" class="modes" hidden>
-      <legend>סוג סרטון</legend>
-      <label class="consent"><input type="radio" name="mode" value="motion" checked>
-        <span><b>תנועה</b>: זום ומעברים על כל תמונה, ואפשר להנפיש 2 תמונות. מהיר.</span></label>
-      <label class="consent"><input type="radio" name="mode" value="continuous">
-        <span><b>רציף (ניסיון)</b>: כל תמונה חיה ועוברת לבאה בצילום אחד רציף, כמו בסרטוני גדילה.
-        עד <span id="contMax">6</span> תמונות, כמה דקות, כ-$0.20 לתמונה.</span></label>
-    </fieldset>
-
-    <label id="consentBox" class="consent" hidden>
-      <input id="consent" type="checkbox">
-      <span>להנפיש 2 תמונות עם AI (לוקח עוד כמה דקות). אני מאשר/ת לשלוח את התמונות לשירות הנפשה חיצוני, fal.ai.</span>
-    </label>
-
-    <fieldset class="modes">
-      <legend>צורת הסרטון</legend>
-      <label class="consent"><input type="radio" name="orientation" value="portrait" checked>
-        <span><b>מאונך</b>: לטלפון, לסטורי ולוואטסאפ</span></label>
-      <label class="consent"><input type="radio" name="orientation" value="landscape">
-        <span><b>מאוזן</b>: למסך גדול, לטלוויזיה או למקרן באירוע</span></label>
-    </fieldset>
-
-    <label for="mood">אווירה</label>
-    <select id="mood">
-      <option value="neutral">טבעי</option>
-      <option value="nostalgic">נוסטלגי, גוון חם</option>
-      <option value="joyful">שמח, צבעים חיים</option>
-    </select>
-
-    <label for="music">מוזיקה (לא חובה)</label>
-    <input id="music" type="file" accept="audio/*,.mp3,.m4a,.wav,.ogg">
-    <p class="hint">רק שיר שמותר לכם להשתמש בו. הוא ייחתך לאורך הסרטון וייגמר בהדרגה.</p>
-
-    <label class="drop" for="files">
-      בחירת תמונות
-      <input id="files" type="file" accept="image/jpeg,image/png,image/webp" multiple hidden>
-    </label>
-    <div id="grid" class="grid" aria-live="polite"></div>
-    <button id="go" class="go" disabled>צרו לי סרטון</button>
-    <div id="status" class="status" role="status"></div>
+    <aside class="side">
+      <div id="sideIntro" class="card">
+        <video id="demo" src="/demo.mp4" muted loop autoplay playsinline hidden></video>
+        <span class="badge">איך זה עובד</span>
+        <div id="mosaic" class="mosaic" hidden></div>
+        <ol class="tips">
+          <li>בוחרים תמונות</li>
+          <li>רואים תצוגה מקדימה ועורכים</li>
+          <li>מנפישים ומקבלים סרטון סופי</li>
+        </ol>
+      </div>
+      <div id="result" class="card" hidden>
+        <span id="resultBadge" class="badge">תצוגה מקדימה</span>
+        <video id="video" controls playsinline></video>
+        <div class="bar">
+          <button id="share" class="go" type="button">שיתוף</button>
+          <a id="dl" class="dl" href="#" style="flex:1">הורדה</a>
+        </div>
+        <div id="shareLinks" class="share-links" hidden>
+          <a id="waLink" class="dl" href="#" target="_blank" rel="noopener">שליחת קישור בוואטסאפ</a>
+          <a id="mailLink" class="dl" href="#">שליחת קישור במייל</a>
+          <p class="hint">הקישור זמני: הסרטון נמחק מהשרת בהפעלה מחדש, לרוב תוך יום.</p>
+        </div>
+      </div>
+    </aside>
   </div>
 
-  <div id="result" class="card" hidden>
-    <video id="video" controls playsinline></video>
-    <button id="share" class="go" type="button">שיתוף</button>
-    <a id="dl" class="dl" href="#">הורדת הסרטון</a>
-    <div id="shareLinks" class="share-links" hidden>
-      <a id="waLink" class="dl" href="#" target="_blank" rel="noopener">שליחת קישור בוואטסאפ</a>
-      <a id="mailLink" class="dl" href="#">שליחת קישור במייל</a>
-      <p class="hint">הקישור זמני: הסרטון נמחק מהשרת בהפעלה מחדש, לרוב תוך יום.</p>
-    </div>
-  </div>
   <p id="ver" class="ver"></p>
   <details id="debug" class="debug" hidden>
     <summary>מידע טכני (מצב בדיקה)</summary>
@@ -132,27 +286,53 @@
     </tr></thead><tbody id="debugRows"></tbody></table></div>
     <div class="sum">* תאריך שינוי הקובץ, לא תאריך הצילום.</div>
   </details>
-</main>
+</div>
 <script>
 const MAX = 30;
+const $ = (id) => document.getElementById(id);
+const L = (v) => (v === null || v === undefined) ? "—" : `\u2066${v}\u2069`;  // keep numbers/dates left-to-right
+const MOTIONS = { zoom_in: "זום פנימה", zoom_out: "זום החוצה", pan_left: "תנועה שמאלה", pan_right: "תנועה ימינה", static: "בלי תנועה" };
+const MOODS = { neutral: "טבעי", nostalgic: "נוסטלגי", joyful: "שמח" };
 let DEBUG = false;
 let CONFIG = {};
+let items = [];       // {file, url} in the order the customer sees
+let sent = [];        // the photos as uploaded: storyboard.photo indexes into this
+let manualOrder = false;
+let jobId = null;
+let board = null;     // the storyboard being edited
+let mode = "motion";
+let demoReady = false;  // a sample video at /demo.mp4, shown until the customer picks photos
+
 fetch("/api/config").then((r) => r.json()).then((c) => {
   CONFIG = c;
   DEBUG = !!c.debug;
   $("storyBox").hidden = !c.ai;
-  $("consentBox").hidden = !c.animate;
   $("modeBox").hidden = !c.animate;
-  if (c.continuous_max) $("contMax").textContent = c.continuous_max;
   $("ver").textContent = c.debug
     ? `v${c.version} · ${c.note} · AI: ${c.ai ? c.ai_model + " (" + c.ai_keys.join(", ") + ")" : "off, no ANTHROPIC_API_KEY"}`
       + ` · animate: ${c.animate ? c.animate_model + " ×" + c.animate_max : "off"}`
     : `v${c.version}`;
 }).catch(() => {});
-let items = [];  // {file, url}
-let manualOrder = false;  // once the customer moves a photo, keep their order
-const $ = (id) => document.getElementById(id);
 
+$("demo").addEventListener("loadeddata", () => { demoReady = true; $("demo").hidden = items.length > 0; });
+
+// ---------- steps ----------
+function show(step) {
+  [1, 2, 3].forEach((n) => { $("step" + n).hidden = n !== step; });
+  document.querySelectorAll("nav.steps button").forEach((b) => {
+    const n = Number(b.dataset.step);
+    b.toggleAttribute("aria-current", n === step);
+    if (n === step) b.setAttribute("aria-current", "step");
+    b.disabled = n === 3 ? !jobId : n === 2 ? items.length === 0 : false;
+  });
+  $("layout").classList.toggle("video-first", step === 3);
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+document.querySelectorAll("nav.steps button").forEach((b) => { b.onclick = () => show(Number(b.dataset.step)); });
+$("toStory").onclick = () => show(2);
+$("back1").onclick = () => show(1);
+
+// ---------- step 1: photos ----------
 function draw() {
   const grid = $("grid");
   grid.replaceChildren();
@@ -165,11 +345,16 @@ function draw() {
     const [fwd, del, back] = d.querySelectorAll("button");
     fwd.onclick = () => move(i, -1);
     back.onclick = () => move(i, 1);
-    del.onclick = () => { URL.revokeObjectURL(items[i].url); items.splice(i, 1); draw(); };
+    del.onclick = () => { items.splice(i, 1); draw(); };
     grid.appendChild(d);
   });
-  $("go").disabled = items.length === 0;
-  $("go").textContent = items.length ? `צרו לי סרטון (${items.length} תמונות)` : "צרו לי סרטון";
+  $("toStory").disabled = items.length === 0;
+  $("toStory").textContent = items.length ? `המשך עם ${items.length} תמונות` : "המשך";
+  document.querySelector('nav.steps button[data-step="2"]').disabled = items.length === 0;
+  const m = $("mosaic");
+  m.replaceChildren(...items.slice(0, 9).map((it) => { const img = document.createElement("img"); img.src = it.url; img.alt = ""; return img; }));
+  m.hidden = items.length === 0;
+  $("demo").hidden = items.length > 0 || !demoReady;
 }
 function move(i, step) {
   const j = i + step;
@@ -178,65 +363,214 @@ function move(i, step) {
   manualOrder = true;
   draw();
 }
-
 $("files").onchange = (e) => {
   const picked = [...e.target.files].sort((a, b) => a.lastModified - b.lastModified);
   for (const f of picked) {
-    if (items.length >= MAX) { $("status").textContent = `עד ${MAX} תמונות`; break; }
+    if (items.length >= MAX) { $("status1").textContent = `עד ${MAX} תמונות`; break; }
     items.push({ file: f, url: URL.createObjectURL(f) });
   }
   e.target.value = "";
   draw();
 };
 
+// ---------- step 2 -> stage 1: script and free preview ----------
 $("go").onclick = async () => {
+  mode = document.querySelector('input[name="mode"]:checked')?.value ?? "motion";
+  if (mode === "continuous" && items.length > (CONFIG.continuous_max ?? 6)) {
+    return fail2(`צילום רציף בשלב הניסיון: עד ${CONFIG.continuous_max ?? 6} תמונות. אפשר להסיר תמונות בשלב 1.`);
+  }
   $("go").disabled = true;
-  $("result").hidden = true;
-  $("status").className = "status";
-  $("status").textContent = "מעלה תמונות…";
+  $("status2").className = "status";
+  $("status2").textContent = "מעלה תמונות…";
   const form = new FormData();
   form.append("title", $("title").value);
   form.append("mood", $("mood").value);
   form.append("order", manualOrder ? "manual" : "taken");
   form.append("description", $("description").value);
-  const mode = document.querySelector('input[name="mode"]:checked')?.value ?? "motion";
-  if (mode === "continuous") {
-    if (!$("consent").checked) { fail("סרטון רציף שולח את התמונות להנפשה: צריך לסמן את האישור"); return; }
-    if (items.length > (CONFIG.continuous_max ?? 6)) { fail(`סרטון רציף בשלב הניסיון: עד ${CONFIG.continuous_max ?? 6} תמונות`); return; }
-  }
   form.append("mode", mode);
   form.append("orientation", document.querySelector('input[name="orientation"]:checked')?.value ?? "portrait");
-  if ($("consent").checked) form.append("consent", "yes");
   if ($("music").files[0]) form.append("music", $("music").files[0]);
   items.forEach((it) => form.append("photos", it.file));
   try {
     const res = await fetch("/api/jobs", { method: "POST", body: form });
     const body = await res.json();
     if (!res.ok) throw new Error(body.detail || "ההעלאה נכשלה");
-    poll(body.id);
-  } catch (err) { fail(err.message); }
+    sent = items.slice();
+    jobId = body.id;
+    board = null;
+    $("status2").textContent = "";
+    $("result").hidden = true;
+    $("sideIntro").hidden = false;
+    working("כותבים תסריט", CONFIG.ai ? "Claude מסתכל על התמונות ומציע סדר, כותרת וסיום. כחצי דקה עד דקה." : "מכינים תצוגה מקדימה.");
+    show(3);
+    poll();
+  } catch (err) { fail2(err.message); }
+  finally { $("go").disabled = false; }
 };
+function fail2(msg) { $("status2").className = "status err"; $("status2").textContent = msg; }
 
-async function poll(id) {
+function working(title, sub) {
+  $("s3title").firstChild.textContent = title;
+  $("s3sub").textContent = sub;
+  $("busy").hidden = false;
+  $("status").className = "status";
+  $("editor").hidden = true;
+}
+
+async function poll() {
   try {
-    const res = await fetch(`/api/jobs/${id}`);
+    const res = await fetch(`/api/jobs/${jobId}`);
     const job = await res.json();
     if (!res.ok) throw new Error(job.detail || "שגיאה");
     $("status").textContent = job.message;
     if (DEBUG && job.debug) showDebug(job.debug);
-    if (job.status === "done") {
-      $("video").src = `/api/jobs/${id}/video`;
-      $("dl").href = `/api/jobs/${id}/video?download=true`;
-      $("share").dataset.id = id;
-      $("shareLinks").hidden = true;
-      $("result").hidden = false;
-      $("go").disabled = false;
-      return;
-    }
-    if (job.status === "error") throw new Error(job.message);
-    setTimeout(() => poll(id), 2000);
-  } catch (err) { fail(err.message); }
+    if (job.status === "done") return done(job);
+    if (job.status === "error") throw new Error(job.message + (DEBUG && job.error ? ` (${job.error})` : ""));
+    setTimeout(poll, 2000);
+  } catch (err) {
+    $("busy").hidden = true;
+    $("status").className = "status err";
+    $("status").textContent = err.message;
+    if (board) $("editor").hidden = false;
+  }
 }
+
+function done(job) {
+  $("busy").hidden = true;
+  $("status").textContent = "";
+  board = job.storyboard;
+  const final = !!job.animated;
+  $("s3title").firstChild.textContent = final ? "הסרטון מוכן" : "התסריט והתצוגה המקדימה";
+  $("s3sub").textContent = final
+    ? "זה הסרטון הסופי, עם ההנפשה. התמונות נמחקו מהשרת."
+    : "תצוגה מקדימה בלי הנפשה, בחינם. אפשר לערוך ולעדכן כמה שרוצים.";
+  $("video").src = `/api/jobs/${jobId}/video?r=${job.renders ?? 0}`;
+  $("dl").href = `/api/jobs/${jobId}/video?download=true`;
+  $("resultBadge").textContent = final ? "סרטון סופי" : "תצוגה מקדימה";
+  $("resultBadge").classList.toggle("ai", final);
+  $("shareLinks").hidden = true;
+  $("result").hidden = false;
+  $("sideIntro").hidden = true;
+  if (job.photos_deleted) { $("editor").hidden = true; return; }
+  drawEditor();
+  $("editor").hidden = false;
+}
+
+// ---------- the script editor ----------
+function animLimit() { return mode === "continuous" ? Infinity : (CONFIG.animate_max ?? 2); }
+function drawEditor() {
+  $("eTitle").value = board.title ?? "";
+  $("eClosing").value = board.closing ?? "";
+  const canAnimate = !!CONFIG.animate;
+  $("shotsHint").textContent = canAnimate
+    ? (mode === "continuous"
+        ? "אפשר לשנות כיתוב וסדר, ולכתוב באנגלית איך כל תמונה הופכת לבאה. התצוגה המקדימה מתעדכנת בחינם."
+        : `אפשר לשנות כיתוב, תנועה וסדר, ולסמן עד ${animLimit()} תמונות להנפשה. התצוגה המקדימה מתעדכנת בחינם.`)
+    : "אפשר לשנות כיתוב, תנועה וסדר. התצוגה המקדימה מתעדכנת בחינם.";
+  const list = $("shots");
+  list.replaceChildren();
+  board.shots.forEach((shot, i) => {
+    const li = document.createElement("li");
+    li.className = "shot";
+    const last = i === board.shots.length - 1;
+    li.innerHTML = `
+      <div class="pic"><img alt=""><span class="n">${i + 1}</span>
+        <div class="mv"><button type="button" aria-label="מוקדם יותר">↑</button><button type="button" aria-label="מאוחר יותר">↓</button></div></div>
+      <div class="body">
+        <div class="line">
+          <input type="text" maxlength="40" placeholder="${i === 0 ? "הכותרת מופיעה כאן" : last ? "משפט הסיום מופיע כאן" : "כיתוב (לא חובה)"}" aria-label="כיתוב לתמונה ${i + 1}">
+          <select aria-label="תנועה">${Object.entries(MOTIONS).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select>
+        </div>
+        <label class="anim"><input type="checkbox"> <span>להנפיש עם AI</span></label>
+        <textarea rows="2" maxlength="300" placeholder="Describe the motion in English" aria-label="תיאור ההנפשה"></textarea>
+      </div>`;
+    li.querySelector("img").src = sent[shot.photo]?.url ?? "";
+    const [cap, ] = li.querySelectorAll("input[type=text]");
+    const sel = li.querySelector("select");
+    const chk = li.querySelector(".anim input");
+    const prompt = li.querySelector("textarea");
+    const [up, down] = li.querySelectorAll(".mv button");
+    cap.value = shot.caption ?? "";
+    cap.hidden = i === 0 || last;  // the title and the closing line sit on the first and last photos
+    li.querySelector(".line").classList.toggle("solo", cap.hidden || mode === "continuous");
+    cap.oninput = () => { shot.caption = cap.value; };
+    sel.value = shot.motion;
+    sel.oninput = () => { shot.motion = sel.value; };
+    sel.hidden = mode === "continuous";
+    prompt.value = shot.prompt ?? "";
+    prompt.oninput = () => { shot.prompt = prompt.value; };
+    if (mode === "continuous") {
+      chk.parentElement.hidden = true;
+      prompt.hidden = !canAnimate;
+      prompt.placeholder = last ? "How the last photo moves" : "How this photo turns into the next one";
+    } else {
+      chk.parentElement.hidden = !canAnimate;
+      chk.checked = !!shot.animate;
+      prompt.hidden = !canAnimate || !shot.animate;
+      chk.onchange = () => {
+        const count = board.shots.filter((s) => s.animate).length;
+        if (chk.checked && count >= animLimit()) { chk.checked = false; return alert(`אפשר להנפיש עד ${animLimit()} תמונות`); }
+        shot.animate = chk.checked;
+        prompt.hidden = !chk.checked;
+        if (chk.checked && !prompt.value) prompt.focus();
+        animInfo();
+      };
+    }
+    up.disabled = i === 0;
+    down.disabled = last;
+    up.onclick = () => swap(i, i - 1);
+    down.onclick = () => swap(i, i + 1);
+    list.appendChild(li);
+  });
+  $("animBox").hidden = !canAnimate;
+  animInfo();
+}
+function swap(i, j) {
+  [board.shots[i], board.shots[j]] = [board.shots[j], board.shots[i]];
+  drawEditor();
+}
+function animInfo() {
+  const price = CONFIG.price_per_second;
+  if (mode === "continuous") {
+    const secs = CONFIG.continuous_seconds ?? 3;
+    const n = board.shots.length;
+    $("animInfo").textContent = `כל ${n} התמונות יונפשו, כל אחת אל הבאה.`
+      + (price ? ` עלות משוערת: $${(n * secs * price).toFixed(2)}.` : "") + " כמה דקות.";
+  } else {
+    const n = board.shots.filter((s) => s.animate).length;
+    $("animInfo").textContent = n
+      ? `${n} תמונות מסומנות להנפשה.` + (price ? ` עלות משוערת: $${(n * (CONFIG.clip_seconds ?? 5) * price).toFixed(2)}.` : "") + " כמה דקות."
+      : "סמנו בתסריט תמונה אחת או יותר להנפשה.";
+    $("animateBtn").disabled = n === 0;
+  }
+}
+
+function collect() {
+  board.title = $("eTitle").value.trim();
+  board.closing = $("eClosing").value.trim();
+  return JSON.stringify(board);
+}
+async function rerender(withClips) {
+  const form = new FormData();
+  form.append("storyboard", collect());
+  if (withClips) {
+    if (!$("consent").checked) { $("status").className = "status err"; $("status").textContent = "צריך לסמן את האישור לשליחת התמונות להנפשה"; return; }
+    form.append("animate_now", "yes");
+    form.append("consent", "yes");
+  }
+  try {
+    const res = await fetch(`/api/jobs/${jobId}/render`, { method: "POST", body: form });
+    const body = await res.json();
+    if (!res.ok) throw new Error(body.detail || "שגיאה");
+    working(withClips ? "מנפישים ומרכיבים" : "מעדכנים את התצוגה המקדימה",
+            withClips ? "שולחים את התמונות להנפשה ומרכיבים את הסרטון הסופי. כמה דקות." : "בלי הנפשה, בחינם. פחות מדקה.");
+    poll();
+  } catch (err) { $("status").className = "status err"; $("status").textContent = err.message; }
+}
+$("refresh").onclick = () => rerender(false);
+$("animateBtn").onclick = () => rerender(true);
+
+// ---------- debug panel (SHOW_DEBUG=true) ----------
 function cell(row, text, cls) {
   const td = document.createElement("td");
   td.textContent = text ?? "—";
@@ -244,8 +578,6 @@ function cell(row, text, cls) {
   row.appendChild(td);
   return td;
 }
-const L = (v) => (v === null || v === undefined) ? "—" : `\u2066${v}\u2069`;  // keep numbers/dates left-to-right
-const MOODS = { neutral: "טבעי", nostalgic: "נוסטלגי", joyful: "שמח" };
 function showDebug(d) {
   const s = d.summary;
   const order = s.upload_order_matches_dates === null ? "אין מספיק תאריכים לבדוק"
@@ -301,12 +633,13 @@ function showDebug(d) {
   $("debugRows").replaceChildren(...rows);
   $("debug").hidden = false;
 }
-// Share: on phones, hand the video file itself to the share sheet (WhatsApp, mail, Telegram…).
+
+// ---------- share ----------
+// On phones, hand the video file itself to the share sheet (WhatsApp, mail, Telegram…).
 // Where the browser can't share files, offer a link instead.
 $("share").onclick = async () => {
-  const id = $("share").dataset.id;
-  const url = new URL(`/api/jobs/${id}/video?download=true`, location.href).href;
-  const text = $("title").value.trim() || "הסרטון שלנו";
+  const url = new URL(`/api/jobs/${jobId}/video?download=true`, location.href).href;
+  const text = (board?.title || $("title").value.trim()) || "הסרטון שלנו";
   try {
     $("share").disabled = true;
     const blob = await (await fetch(url)).blob();
@@ -324,12 +657,6 @@ $("share").onclick = async () => {
   $("mailLink").href = `mailto:?subject=${encodeURIComponent(text)}&body=${encodeURIComponent(url)}`;
   $("shareLinks").hidden = false;
 };
-
-function fail(msg) {
-  $("status").className = "status err";
-  $("status").textContent = msg;
-  $("go").disabled = items.length === 0;
-}
 </script>
 </body>
 </html>

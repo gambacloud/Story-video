@@ -1,3 +1,3 @@
 """Bump on every push so the page shows which build is live."""
-VERSION = "0.17"
-NOTE = "continuous: 3 s photo-to-photo clips, two-part prompts, end-frame check"
+VERSION = "0.18"
+NOTE = "three-step page, free preview then edit then animate, demo slot"

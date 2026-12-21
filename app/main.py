@@ -42,13 +42,15 @@ def _cleanup() -> None:
 
 
 def _render_job(job: dict, jid: str, photos: list[Path], board, music: Path | None,
-                ai: dict | None, progress) -> None:
+                progress, with_clips: bool) -> None:
     """Pick the renderer for the job's mode. Whatever the AI parts do, the customer gets a video:
-    a render that fails with AI clips is redone without them."""
+    a render that fails with AI clips is redone without them. Without clips this is the cheap preview:
+    the same storyboard with zooms in place of the AI clips (in continuous mode, zooms that dissolve
+    from photo to photo)."""
     out = JOBS_DIR / jid / "story.mp4"
-    continuous = bool(ai and ai["continuous"])
+    continuous = job["mode"] == "continuous"
     make_clips = None
-    if ai and (ai["animate_max"] or continuous):
+    if with_clips:
         def make_clips(stills, work):
             clips, clip_reports = animate.animate(board, stills, work, continuous=continuous)
             if "debug" in job:
@@ -65,13 +67,19 @@ def _render_job(job: dict, jid: str, photos: list[Path], board, music: Path | No
             raise
         if "debug" in job:
             job["debug"]["animation_render_failed"] = True
-        render(photos, out, board, music=music, progress=progress)
+        if continuous:  # the zoom-and-dissolve version keeps the one-take feel
+            render_continuous(photos, out, board, music=music, progress=progress,
+                              clip_seconds=animate.continuous_seconds())
+        else:
+            render(photos, out, board, music=music, progress=progress)
 
 
-def _run(jid: str, photos: list[Path], board, music: Path | None, ai: dict | None = None) -> None:
+def _run(jid: str, board, ai: dict | None = None, with_clips: bool = False) -> None:
+    """Stage 1 (ai given): Claude writes the script, then a cheap preview without AI clips.
+    Stage 2 (with_clips): the customer's edited script, rendered with AI clips."""
     job = jobs[jid]
-    job["status"] = "queued"
-    job["message"] = "ממתין בתור"
+    photos, music = job["photos"], job["music"]
+    job.update(status="queued", message="ממתין בתור", rendered=False)
     with render_slot:
         job["status"] = "running"
         started = time.time()
@@ -82,14 +90,18 @@ def _run(jid: str, photos: list[Path], board, music: Path | None, ai: dict | Non
                                                       ai["title"], keep_order=ai["keep_order"],
                                                       animate_max=ai["animate_max"],
                                                       continuous=ai["continuous"])
-                job["storyboard"] = board.to_json()
                 if "debug" in job:
                     job["debug"]["ai"] = report
-                    job["debug"]["storyboard"] = json.loads(board.to_json())
                 started = time.time()
+            job["storyboard"] = board.to_json()
+            if "debug" in job:
+                job["debug"]["storyboard"] = json.loads(board.to_json())
+                job["debug"].pop("animation", None)
             def progress(msg: str) -> None:
                 job["message"] = msg
-            _render_job(job, jid, photos, board, music, ai, progress)
+            _render_job(job, jid, photos, board, music, progress, with_clips)
+            job["renders"] = job.get("renders", 0) + 1
+            job["animated"] = with_clips
             job["status"] = "done"
             job["message"] = "מוכן"
             if "debug" in job:
@@ -101,7 +113,9 @@ def _run(jid: str, photos: list[Path], board, music: Path | None, ai: dict | Non
             job["error"] = str(exc)[-500:]
         finally:
             shutil.rmtree(JOBS_DIR / jid / "frames", ignore_errors=True)
-            shutil.rmtree(JOBS_DIR / jid / "in", ignore_errors=True)  # photos not kept after render
+            if with_clips:  # the final video is made: the photos are not kept after it
+                shutil.rmtree(JOBS_DIR / jid / "in", ignore_errors=True)
+                job["photos_deleted"] = True
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -153,21 +167,53 @@ async def create_job(photos: list[UploadFile] = File(...), title: str = Form("")
                                    mood=mood if mood in MOODS else "neutral", order=sequence,
                                    orientation=orientation)
     jobs[jid] = {"status": "queued", "message": "ממתין בתור", "created": time.time(),
-                 "storyboard": board.to_json()}
+                 "storyboard": board.to_json(), "photos": saved, "music": track,
+                 "mode": "continuous" if mode == "continuous" else "motion"}
     if DEBUG:  # read before the render deletes the uploads
         jobs[jid]["debug"] = {"mode": mode, "summary": photo_meta.summarize(meta), "photos": meta,
                               "storyboard": json.loads(board.to_json()),
                               "music": music.filename if has_music else None}
-    # Claude plans only when it's configured and the customer didn't send a finished storyboard.
+    # Stage 1. Claude plans only when it's configured and the customer didn't send a finished storyboard.
+    # Claude may already mark the shots to animate and write their prompts: nothing goes to fal yet.
     ai = None
     if ai_storyboard.enabled() and not storyboard.strip():
-        # Photos go to the animation service only with the customer's explicit consent.
-        may_animate = animate.enabled() and consent == "yes"
+        can_animate = animate.enabled()
         ai = {"meta": meta, "description": description[:500], "title": title[:60],
-              "keep_order": order == "manual", "animate_max": animate.max_clips() if may_animate else 0,
-              "continuous": may_animate and mode == "continuous"}
-    threading.Thread(target=_run, args=(jid, saved, board, track, ai), daemon=True).start()
+              "keep_order": order == "manual", "animate_max": animate.max_clips() if can_animate else 0,
+              "continuous": can_animate and mode == "continuous"}
+    threading.Thread(target=_run, args=(jid, board, ai), daemon=True).start()
     return {"id": jid, "storyboard": board.to_json()}
+
+
+@app.post("/api/jobs/{jid}/render")
+def rerender(jid: str, storyboard: str = Form(...), animate_now: str = Form(""),
+             consent: str = Form("")) -> dict:
+    """Stage 2: render the customer's edited script again. animate_now=yes sends the marked shots to fal,
+    which needs the consent box; anything else is another free preview."""
+    job = jobs.get(jid)
+    if not job:
+        raise HTTPException(404, "לא נמצא. אולי השרת אותחל מחדש: צריך להעלות שוב")
+    if job.get("photos_deleted") or not all(p.exists() for p in job["photos"]):
+        raise HTTPException(409, "התמונות כבר נמחקו מהשרת: צריך להעלות שוב")
+    if job["status"] in ("queued", "running"):
+        raise HTTPException(409, "הסרטון עוד בעבודה")
+    try:
+        board = parse_storyboard(storyboard, len(job["photos"]))
+    except (ValueError, TypeError):
+        raise HTTPException(400, "התסריט לא תקין")
+    board.orientation = json.loads(job["storyboard"]).get("orientation", board.orientation)
+    with_clips = animate_now == "yes"
+    if with_clips:
+        if not animate.enabled():
+            raise HTTPException(400, "הנפשה לא זמינה כרגע")
+        if consent != "yes":  # photos go to the animation service only with explicit consent
+            raise HTTPException(400, "צריך לסמן את האישור לשליחת התמונות להנפשה")
+        if job["mode"] == "continuous":
+            ai_storyboard._all_animated(board)
+        else:
+            ai_storyboard._cap_animation(board, animate.max_clips())
+    threading.Thread(target=_run, args=(jid, board, None, with_clips), daemon=True).start()
+    return {"id": jid}
 
 
 async def _save_uploads(photos: list[UploadFile], music: UploadFile | None,
@@ -200,7 +246,9 @@ def _video_path(jid: str) -> Path:
 def job_status(jid: str) -> dict:
     job = jobs.get(jid)
     if job:
-        return {k: v for k, v in job.items() if k not in ("created", "storyboard")}
+        out = {k: v for k, v in job.items() if k not in ("created", "storyboard", "photos", "music")}
+        out["storyboard"] = json.loads(job["storyboard"])
+        return out
     if _video_path(jid).exists():  # rendered, even if this process didn't track it
         return {"status": "done", "message": "מוכן"}
     raise HTTPException(404, "לא נמצא. אולי השרת אותחל מחדש")
@@ -228,7 +276,20 @@ def config() -> dict:
             info["animate_max"] = animate.max_clips()
     if info["animate"]:
         info["continuous_max"] = animate.continuous_max()
+        info["animate_max"] = animate.max_clips()
+        info["clip_seconds"] = animate.CLIP_SECONDS
+        info["continuous_seconds"] = animate.continuous_seconds()
+        info["price_per_second"] = animate._price(animate.model())
     return info
+
+
+@app.get("/demo.mp4")
+def demo() -> FileResponse:
+    """A sample result for the start page. Put app/static/demo.mp4 in the repo (photos without faces)."""
+    path = Path(__file__).parent / "static" / "demo.mp4"
+    if not path.exists():
+        raise HTTPException(404, "אין סרטון דוגמה")
+    return FileResponse(path, media_type="video/mp4")
 
 
 @app.get("/health")
