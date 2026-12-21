@@ -43,5 +43,12 @@ A service that turns 10 to 30 photos into a short, emotional story video (about 
 4. Done (v0.12): AI animation through fal. Done (v0.13): continuous mode, trial up to 6 photos. Next: compare H3 Max Turbo ($0.04/s) with Kling O3 Pro ($0.11/s) on the same photos; later route by difficulty.
 5. Payment link (Morning or Grow), and a Telegram bot as a second entry point (polling, files sent as documents so EXIF survives).
 
+## Backlog (noted, not started; from looking at GrowingTale)
+- Photo quality check at upload, no AI: resolution, blur, darkness. Warn, and suggest another photo from the same moment. Fewer failed clips.
+- Two products: "growth" (continuous, same person over time) and "memories" (every photo animated with strong motion, ordinary edit transitions between them). A trip is memories, not continuous: unrelated places give the model nothing to bridge.
+- Animation share is the price lever: fal bills per generated second (H3 Max Turbo about $0.04/s), so 20 photos x 3 s is about $2.40, the worst case. Tiers: motion only, part animated, all animated.
+- Google sign-in, then one free video of 4 to 5 photos including editing, one per account.
+- Budget per order as worst case = full render + one full re-render. Cache clips by (photo, prompt, end photo, model, seconds) so an edit regenerates only the clips that changed (today every final render regenerates all of them).
+
 ## Competitors to keep in mind
 Glim (glim.co.il, Israeli, 99 to 449 ILS by length, covers events too), GrowingTale (growingtale.com, $24.90 to $124.90), Apple and Google Photos (free memory videos).
