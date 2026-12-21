@@ -16,7 +16,7 @@ MOODS = ("neutral", "nostalgic", "joyful")
 ORIENTATIONS = ("portrait", "landscape")   # 720x1280 for phones and stories, 1280x720 for a TV
 
 MIN_SECONDS, MAX_SECONDS, DEFAULT_SECONDS = 1.5, 6.0, 2.5
-MAX_CAPTION, MAX_TITLE, MAX_CLOSING, MAX_PROMPT = 40, 60, 50, 300
+MAX_CAPTION, MAX_TITLE, MAX_CLOSING, MAX_PROMPT, MAX_NOTE = 40, 60, 50, 300, 90
 
 
 @dataclass
@@ -28,6 +28,7 @@ class Shot:
     caption: str = ""
     animate: bool = False           # bring this photo to life with an AI video model
     prompt: str = ""                # English motion prompt for that model
+    note: str = ""                  # Hebrew advice to the customer about this photo, shown in the editor only
 
 
 @dataclass
@@ -89,6 +90,7 @@ def parse_storyboard(raw: str, photo_count: int) -> Storyboard:
             caption=str(item.get("caption", ""))[:MAX_CAPTION],
             animate=item.get("animate") is True and bool(str(item.get("prompt", "")).strip()),
             prompt=str(item.get("prompt", "")).strip()[:MAX_PROMPT],
+            note=str(item.get("note", "") or "").strip()[:MAX_NOTE],
         ))
     for photo in range(photo_count):
         if photo not in seen:

@@ -55,7 +55,7 @@ Return exactly one JSON object and nothing else:
 {{"title": str, "closing": str, "mood": one of {list(MOODS)},
   "shots": [{{"photo": int, "seconds": number, "motion": one of {list(MOTIONS)},
              "transition": one of {list(TRANSITIONS)}, "caption": str,
-             "animate": bool, "prompt": str, "why": str}}]}}
+             "animate": bool, "prompt": str, "note": str, "why": str}}]}}
 
 Rules:
 - Use every photo exactly once. "photo" is the photo's number as given.
@@ -80,6 +80,11 @@ Rules:
   (people turn, laugh, gesture or walk; water flows; leaves and hair move) plus a confident camera move, for example
   "the mother turns toward the camera and laughs, the wind lifts her hair, the camera pushes in toward her face".
   Never add people, objects or text, never change faces or clothes. Other shots: "animate": false, "prompt": "".
+- "note": advice to the customer, in simple Hebrew, at most 70 characters, ONLY when this photo will hurt the video and
+  another photo would do better. Problems worth a note: the main face is hidden, turned away or very small; a large group
+  (animation will distort faces); a screenshot, document or photo of a screen; a near-duplicate of another photo (say which
+  number); strong blur or darkness. Say the problem and what to do, for example "פנים קטנות מדי, תמונה קרובה יותר תיראה טוב יותר".
+  Most photos get "" . Never comment on how people look.
 - "why": a few English words explaining your choice for that shot, for the developer."""
 
 

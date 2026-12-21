@@ -79,6 +79,9 @@
   .thumb .ctl { position:absolute; bottom:0; inset-inline:0; display:flex; justify-content:space-between; background:linear-gradient(transparent, rgba(0,0,0,.65)); }
   .thumb .ctl button { background:none; border:0; color:#fff; font-size:16px; min-width:36px; min-height:36px; cursor:pointer; }
 
+  .thumb .w { position:absolute; top:4px; left:4px; background:#f3c14b; color:#3a2a00; font-size:12px; font-weight:700; width:22px; height:22px; border-radius:50%; display:grid; place-items:center; }
+  .warns { margin:0; padding:10px 12px; border-radius:10px; background:color-mix(in srgb, #f3c14b 18%, var(--card)); font-size:14px; display:flex; flex-direction:column; gap:4px; list-style:none; }
+  .note { margin:0; padding:8px 10px; border-radius:10px; background:color-mix(in srgb, #f3c14b 18%, var(--card)); font-size:14px; }
   .bar { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
   .go { background:var(--accent); color:var(--accent-ink); border:0; border-radius:12px; padding:13px 20px; font:inherit; font-size:17px; font-weight:700;
     cursor:pointer; min-height:48px; flex:1; }
@@ -114,6 +117,7 @@
   .shot summary .txt.empty { color:var(--muted); }
   .shot summary .chips { flex:none; display:flex; gap:4px; font-size:12px; color:var(--muted); }
   .shot summary .chips span { background:var(--soft); border-radius:99px; padding:1px 8px; }
+  .shot summary .chips .wn { background:#f3c14b; color:#3a2a00; }
   .shot summary .chips .ai { background:color-mix(in srgb, var(--accent) 15%, var(--card)); color:var(--accent); }
   .shot summary::after { content:"›"; flex:none; color:var(--muted); font-size:20px; transform:rotate(90deg); transition:transform .15s; }
   .shot[open] summary::after { transform:rotate(-90deg); }
@@ -163,6 +167,7 @@
           <input id="files" type="file" accept="image/jpeg,image/png,image/webp" multiple hidden>
         </label>
         <div id="grid" class="grid" aria-live="polite"></div>
+        <ul id="warns" class="warns" hidden></ul>
         <div class="bar"><button id="toStory" class="go" type="button" disabled>המשך</button></div>
         <p id="status1" class="status" role="status"></p>
       </section>
@@ -340,6 +345,37 @@ $("toStory").onclick = () => show(2);
 $("back1").onclick = () => show(1);
 
 // ---------- step 1: photos ----------
+// Quick technical check in the browser, no AI and no upload: size, darkness, blur.
+// Thresholds are first guesses; tune them on real photos.
+async function checkPhoto(item) {
+  try {
+    const bmp = await createImageBitmap(item.file);
+    const w = bmp.width, h = bmp.height;
+    const scale = Math.min(1, 512 / Math.max(w, h));
+    const cw = Math.max(1, Math.round(w * scale)), ch = Math.max(1, Math.round(h * scale));
+    const c = new OffscreenCanvas(cw, ch);
+    const g = c.getContext("2d");
+    g.drawImage(bmp, 0, 0, cw, ch);
+    const px = g.getImageData(0, 0, cw, ch).data;
+    const lum = new Float32Array(cw * ch);
+    let sum = 0;
+    for (let i = 0; i < lum.length; i++) { lum[i] = 0.299 * px[i * 4] + 0.587 * px[i * 4 + 1] + 0.114 * px[i * 4 + 2]; sum += lum[i]; }
+    const mean = sum / lum.length;
+    let n = 0, m = 0, m2 = 0;  // variance of the Laplacian: low means few sharp edges
+    for (let y = 1; y < ch - 1; y++) for (let x = 1; x < cw - 1; x++) {
+      const i = y * cw + x;
+      const v = 4 * lum[i] - lum[i - 1] - lum[i + 1] - lum[i - cw] - lum[i + cw];
+      n++; const d = v - m; m += d / n; m2 += d * (v - m);
+    }
+    const sharp = n ? m2 / n : 0;
+    const warn = [];
+    if (Math.min(w, h) < 700) warn.push("קטנה, עלולה להיראות מטושטשת");
+    if (mean < 45) warn.push("כהה מאוד");
+    else if (sharp < 25) warn.push("נראית מטושטשת");
+    item.warn = warn;
+  } catch { item.warn = []; }
+}
+
 function draw() {
   const grid = $("grid");
   grid.replaceChildren();
@@ -349,12 +385,16 @@ function draw() {
     d.innerHTML = `<img alt="תמונה ${i + 1}"><span class="n">${i + 1}</span>
       <div class="ctl"><button aria-label="הזזה קדימה">→</button><button aria-label="הסרה">✕</button><button aria-label="הזזה אחורה">←</button></div>`;
     d.querySelector("img").src = it.url;
+    if (it.warn?.length) d.insertAdjacentHTML("beforeend", `<span class="w" title="${it.warn.join(", ")}">!</span>`);
     const [fwd, del, back] = d.querySelectorAll("button");
     fwd.onclick = () => move(i, -1);
     back.onclick = () => move(i, 1);
     del.onclick = () => { items.splice(i, 1); draw(); };
     grid.appendChild(d);
   });
+  const warned = items.map((it, i) => [i, it.warn]).filter(([, w]) => w?.length);
+  $("warns").replaceChildren(...warned.map(([i, w]) => { const li = document.createElement("li"); li.textContent = `תמונה ${i + 1}: ${w.join(", ")}`; return li; }));
+  $("warns").hidden = !warned.length;
   $("toStory").disabled = items.length === 0;
   $("toStory").textContent = items.length ? `המשך עם ${items.length} תמונות` : "המשך";
   document.querySelector('nav.steps button[data-step="2"]').disabled = items.length === 0;
@@ -374,7 +414,9 @@ $("files").onchange = (e) => {
   const picked = [...e.target.files].sort((a, b) => a.lastModified - b.lastModified);
   for (const f of picked) {
     if (items.length >= MAX) { $("status1").textContent = `עד ${MAX} תמונות`; break; }
-    items.push({ file: f, url: URL.createObjectURL(f) });
+    const item = { file: f, url: URL.createObjectURL(f) };
+    items.push(item);
+    checkPhoto(item).then(draw);
   }
   e.target.value = "";
   draw();
@@ -486,6 +528,7 @@ function drawEditor() {
         <summary><span class="n">${i + 1}</span><img alt=""><span class="txt"></span><span class="chips"></span></summary>
         <div class="body">
           <img class="big" alt="">
+          <p class="note" hidden></p>
           <div class="field cap"><label>כיתוב</label><input type="text" maxlength="40" placeholder="לא חובה"></div>
           <div class="field mot"><label>תנועה</label><select>${Object.entries(MOTIONS).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select></div>
           <label class="anim"><input type="checkbox"> <span>להנפיש עם AI</span></label>
@@ -504,11 +547,15 @@ function drawEditor() {
     const chk = li.querySelector(".anim input");
     const prompt = li.querySelector("textarea");
     const [up, down] = li.querySelectorAll(".mv button");
+    const advice = [shot.note, ...(sent[shot.photo]?.warn ?? [])].filter(Boolean).join(" · ");
+    const noteEl = li.querySelector(".note");
+    noteEl.textContent = advice;
+    noteEl.hidden = !advice;
     const summarize = () => {
       const text = role === "כותרת" ? (board.title || "כותרת הפתיחה") : role === "סיום" ? (board.closing || "משפט הסיום") : shot.caption;
       txt.textContent = text || "ללא כיתוב";
       txt.classList.toggle("empty", !text);
-      chips.innerHTML = (role ? `<span>${role}</span>` : "") + (shot.animate || mode === "continuous" && canAnimate ? `<span class="ai">✨</span>` : "");
+      chips.innerHTML = (advice ? `<span class="wn">!</span>` : "") + (role ? `<span>${role}</span>` : "") + (shot.animate || mode === "continuous" && canAnimate ? `<span class="ai">✨</span>` : "");
     };
     summarize();
     det.ontoggle = () => { if (det.open) { openShot = i; document.querySelectorAll(".shot[open]").forEach((d) => { if (d !== det) d.open = false; }); } else if (openShot === i) openShot = null; };

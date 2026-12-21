@@ -23,6 +23,7 @@ A service that turns 10 to 30 photos into a short, emotional story video (about 
 - Debug panel: Heroku config var `SHOW_DEBUG=true` shows a collapsible technical panel (EXIF per photo via `app/photo_meta.py`: date taken, GPS, camera, editing software; summary; render time). Unset it to hide. GPS is personal data: show it only in this panel, never log it.
 - Music: an optional upload from the page, else `app/assets/music.mp3` if present. Trimmed to the video and faded out.
 - Two stages: `POST /api/jobs` writes the script (Claude may already mark shots and write prompts; nothing goes to fal) and renders a free preview with zooms in place of clips (continuous: zooms dissolving photo to photo). The page shows the script for editing (title, closing, captions, motion, order, which shots to animate, prompts) as a compact list: one row per photo, tap to open it, one open at a time. `POST /api/jobs/{id}/render` renders the edited script: again as a preview, or with `animate_now=yes` plus consent as the final video. Photos stay on the dyno between stages (up to 24 h or a restart) and are deleted after the final render.
+- Photo advice: the page checks each photo in the browser as it is picked, no AI and no upload (short side under 700 px, mean brightness under 45, Laplacian variance under 25 on a 512 px copy; first-guess thresholds) and marks it. Claude adds `shot.note`, short Hebrew advice only for photos that will hurt the video (hidden or tiny faces, big groups, screenshots, near-duplicates); both show on the photo's row in the script editor.
 - Page: three steps (photos, story, script and video), two columns on wide screens. `/demo.mp4` serves `app/static/demo.mp4` as a sample result on the start page if the file exists (photos without faces).
 - `app/main.py`: FastAPI. Upload, background thread render, polling, download. Job state lives in memory and files in `/tmp`, so both are lost when the dyno restarts.
 - ffmpeg comes from `imageio-ffmpeg`, so no buildpack is needed. Hebrew titles go through `python-bidi` with Pillow's BASIC layout. Do not let raqm reorder them a second time.
@@ -44,7 +45,6 @@ A service that turns 10 to 30 photos into a short, emotional story video (about 
 5. Payment link (Morning or Grow), and a Telegram bot as a second entry point (polling, files sent as documents so EXIF survives).
 
 ## Backlog (noted, not started; from looking at GrowingTale)
-- Photo quality check at upload, no AI: resolution, blur, darkness. Warn, and suggest another photo from the same moment. Fewer failed clips.
 - Two products: "growth" (continuous, same person over time) and "memories" (every photo animated with strong motion, ordinary edit transitions between them). A trip is memories, not continuous: unrelated places give the model nothing to bridge.
 - Animation share is the price lever: fal bills per generated second (H3 Max Turbo about $0.04/s), so 20 photos x 3 s is about $2.40, the worst case. Tiers: motion only, part animated, all animated.
 - Google sign-in, then one free video of 4 to 5 photos including editing, one per account.
