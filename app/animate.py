@@ -104,6 +104,13 @@ def _end_match(clip: Path, end_still: Path, work: Path) -> int | None:
         return None
 
 
+def expansion() -> str:
+    """MiniMax rewrites our prompt before animating unless this is "disabled". A rewrite can add actions we didn't ask
+    for (hands, gestures). FAL_PROMPT_EXPANSION: disabled, balanced (fal's default) or quality."""
+    value = os.environ.get("FAL_PROMPT_EXPANSION", "balanced").strip().lower()
+    return value if value in ("disabled", "balanced", "quality") else "balanced"
+
+
 def resolution() -> str:
     """MiniMax clip resolution: 480P, 768P (default) or 1080P. fal's model page lists no price per resolution, so check the bill before assuming 480P is cheaper."""
     value = os.environ.get("FAL_RESOLUTION", "768P").strip().upper()
@@ -129,7 +136,7 @@ def _inputs(model_id: str, prompt: str, image: str, end: str | None = None, seco
     """Each model family names its fields a little differently. `end` = last frame (first-last frame mode)."""
     if model_id.startswith("minimax/"):
         body = {"prompt": prompt, "image_url": image, "duration": seconds,
-                "resolution": resolution(), "prompt_expansion_mode": "balanced"}
+                "resolution": resolution(), "prompt_expansion_mode": expansion()}
     elif "kling-video" in model_id:
         body = {"prompt": prompt, "image_url": image, "duration": str(CLIP_SECONDS), "generate_audio": False}
     else:
@@ -187,6 +194,8 @@ def _one(still: Path, prompt: str, out: Path, model_id: str, end_still: Path | N
             time.sleep(POLL_EVERY)
         result = httpx.get(job["response_url"], headers=auth, timeout=60).json()
         url = (result.get("video") or {}).get("url")
+        if result.get("expanded_prompt"):  # what MiniMax actually animated after rewriting our prompt
+            report["expanded_prompt"] = str(result["expanded_prompt"])[:600]
         if not url:
             raise RuntimeError("no video in the result")
         video = httpx.get(url, timeout=120, follow_redirects=True)

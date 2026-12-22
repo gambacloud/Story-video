@@ -720,6 +720,7 @@ function showDebug(d) {
         + (a.end_match == null ? "" : ` · נחיתה על הבאה: ${a.end_match}%${a.end_match < 75 ? " ⚠️ קפיצה" : ""}`)
       : `הנפשה, תמונה ${a.photo + 1}: נכשלה, זום רגיל (${L(a.error ?? "")})`);
     lines.push(`  ${L(a.prompt)}`);
+    if (a.expanded_prompt && a.expanded_prompt !== a.prompt) lines.push(`  ↳ אחרי השכתוב של המודל: ${L(a.expanded_prompt)}`);
   });
   if (d.render_seconds !== undefined) lines.push(`זמן רינדור: ${d.render_seconds} שניות · גודל סרטון: ${L(d.video_kb + "KB")}`);
   $("debugSum").replaceChildren(...lines.map((t) => { const p = document.createElement("div"); p.textContent = t; return p; }));
