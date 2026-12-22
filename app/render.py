@@ -313,7 +313,7 @@ def render_continuous(photos: list[Path], out: Path, storyboard: Storyboard, mus
         if i + 1 < len(shots) and keep is None:  # failed clip: zoom dissolving into the next photo (a head needs only the zoom)
             b = add(["-loop", "1", "-framerate", str(FPS), "-t", "1", "-i", str(stills[i + 1])])
             graph = (f"{zoom}[{label}z];[{b}:v]{_motion('static', FPS)},format=yuv420p,setsar=1{grade}[{label}s];"
-                     f"[{label}z][{label}s]xfade=transition=dissolve:duration=1:offset={clip_seconds - 1}[{label}f]")
+                     f"[{label}z][{label}s]xfade=transition=fade:duration=1:offset={clip_seconds - 1}[{label}f]")
         else:
             graph = f"{zoom}[{label}f]"
         return graph + f";[{label}f]trim=duration={length},setpts=PTS-STARTPTS,fps={FPS},settb=1/{FPS}[{label}]"

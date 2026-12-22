@@ -303,6 +303,8 @@
       <th>#</th><th>קובץ</th><th>צולם</th><th>מיקום</th><th>מצלמה</th><th>גודל</th><th>תוכנה</th>
     </tr></thead><tbody id="debugRows"></tbody></table></div>
     <div class="sum">* תאריך שינוי הקובץ, לא תאריך הצילום.</div>
+    <div class="bar"><button id="dbgCopy" class="ghost" type="button">העתקה כטקסט</button><button id="dbgSave" class="ghost" type="button">הורדה כקובץ</button></div>
+    <p class="hint">בטקסט אין קואורדינטות של מיקום, רק אם יש מיקום או אין.</p>
   </details>
 </div>
 <script>
@@ -661,7 +663,33 @@ function cell(row, text, cls) {
   row.appendChild(td);
   return td;
 }
+let lastDebug = null;
+// The debug panel as plain text, to paste into a chat instead of screenshots. GPS stays out: only yes or no.
+function debugText() {
+  const d = lastDebug;
+  if (!d) return "";
+  const out = [`מתמונות לסרט v${CONFIG.version ?? "?"} · ${new Date().toLocaleString("he-IL")}`, ""];
+  document.querySelectorAll("#debugSum > div").forEach((el) => out.push(el.textContent.replace(/[\u2066\u2069]/g, "")));
+  out.push("", "תמונות:");
+  d.photos.forEach((p, i) => out.push(`${i + 1}. ${p.file} · צולם ${p.taken ?? "אין"}${p.taken_source === "file" ? " (תאריך קובץ)" : ""} · מיקום ${p.gps ? "יש" : "אין"} · ${p.camera ?? "—"} · ${p.width ? p.width + "×" + p.height : p.error ?? ""} · ${p.software ?? ""}`));
+  if (d.storyboard) out.push("", "תסריט (JSON):", JSON.stringify(d.storyboard, null, 1));
+  return out.join("\n");
+}
+$("dbgCopy").onclick = async () => {
+  try { await navigator.clipboard.writeText(debugText()); $("dbgCopy").textContent = "הועתק ✓"; }
+  catch { $("dbgCopy").textContent = "לא הצליח, נסו הורדה"; }
+  setTimeout(() => { $("dbgCopy").textContent = "העתקה כטקסט"; }, 2500);
+};
+$("dbgSave").onclick = () => {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([debugText()], { type: "text/plain;charset=utf-8" }));
+  a.download = `debug-${jobId ?? "story"}.txt`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+};
+
 function showDebug(d) {
+  lastDebug = d;
   const s = d.summary;
   const order = s.upload_order_matches_dates === null ? "אין מספיק תאריכים לבדוק"
     : s.upload_order_matches_dates ? "כן" : "לא, הסדר שונה מסדר הצילום";

@@ -11,7 +11,9 @@ from dataclasses import asdict, dataclass, field
 
 MOTIONS = ("zoom_in", "zoom_out", "pan_left", "pan_right", "static")
 # A short, tasteful subset of ffmpeg's xfade transitions.
-TRANSITIONS = ("fade", "dissolve", "slideleft", "slideright", "wipeleft", "circleopen", "zoomin")
+# "dissolve" is left out on purpose: ffmpeg's dissolve is a random-pixel blend that reads as digital noise
+# (seen in the first real run). "fade" is the soft crossfade people expect. An old board saying "dissolve" becomes "fade".
+TRANSITIONS = ("fade", "slideleft", "slideright", "wipeleft", "circleopen", "zoomin")
 MOODS = ("neutral", "nostalgic", "joyful")
 ORIENTATIONS = ("portrait", "landscape")   # 720x1280 for phones and stories, 1280x720 for a TV
 

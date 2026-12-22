@@ -65,13 +65,13 @@ Rules:
 - Title: Hebrew, at most 40 characters, warm and simple. If the customer gave a title, use it exactly as written.
 - The title is shown over the opening photo and "closing" over the closing photo. Choose those two photos with that in mind
   (calm areas for text help; the closing photo should feel like an ending).
-- Closing: Hebrew, at most 40 characters, a warm last line in the family's voice (for example "בדרך הביתה, ביחד").
+- Closing: Hebrew, at most 40 characters, a warm last line in the family's voice, written for THIS story (an echo of the title, the place, the people, the last photo); never a stock phrase.
   It may draw only on the description and what is visible; no names, dates or places that weren't given. May be empty.
 - Captions: Hebrew, at most 30 characters, on at most one shot in three, only where they add something (a place, a moment, a person's role such as "אמא").
   Never invent facts. Name a place only if the customer's description names it or it is an unmistakable world-famous landmark. When unsure, leave the caption empty.
 - Seconds: 2 to 4. Give strong, emotional photos more time; give near-duplicates less.
 - Motion: pan_left or pan_right for wide landscapes and groups; zoom_in for faces and details; zoom_out for opening a scene; static rarely.
-- Transitions: mostly fade or dissolve. Use at most two others in the whole video, at turning points (a new day, a new place).
+- Transitions: mostly fade. Use at most two others in the whole video, at turning points (a new day, a new place).
 - Mood: nostalgic for roots, memorial and family-history stories; joyful for celebrations; neutral otherwise.
 - Animate: you will be told how many photos may be brought to life with an AI video model (it may be zero).
   Pick the ones where gentle motion adds the most feeling: one to three people, water, sky, wind, a face that can smile or turn.
@@ -81,6 +81,10 @@ Rules:
   (people turn, laugh, gesture or walk; water flows; leaves and hair move) plus a confident camera move, for example
   "the mother turns toward the camera and laughs, the wind lifts her hair, the camera pushes in toward her face".
   Never add people, objects or text, never change faces or clothes. Other shots: "animate": false, "prompt": "".
+  Hands are where video models fail: in selfies and close group shots one arm holds the camera and others hug, so a
+  "wave" or "raises a hand" makes the model grow an extra hand. There, move faces and the camera instead (burst out
+  laughing, lean their heads together, the camera pushes in) and end every such prompt with
+  "hands and arms stay where they are". Use hand gestures only when the hands are fully visible and free.
 - "note": advice to the customer, in simple Hebrew, at most 70 characters, ONLY when this photo will hurt the video and
   another photo would do better. Problems worth a note: the main face is hidden, turned away or very small; a large group
   (animation will distort faces); a screenshot, document or photo of a screen; a near-duplicate of another photo (say which
@@ -171,7 +175,7 @@ and a "prompt" about THIS photo only (nothing about the next photo).
   not "sits" but "stands up and walks toward the camera". Add a defined camera move (push in, orbit, crane up, pull back)
   and life around the people (wind in hair and clothes, water, leaves, people in the background).
 - Never use the words gentle, slow, slight, subtle or calm: they make the model hold still.
-- "seconds": 3.5 to 4.5. "transition": fade or dissolve, a soft pause between moments.
+- "seconds": 3.5 to 4.5. "transition": fade, a soft pause between moments.
 """
 
 
