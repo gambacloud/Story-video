@@ -85,6 +85,9 @@ Rules:
   "wave" or "raises a hand" makes the model grow an extra hand. There, move faces and the camera instead (burst out
   laughing, lean their heads together, the camera pushes in) and end every such prompt with
   "hands and arms stay where they are". Use hand gestures only when the hands are fully visible and free.
+  When no hands are visible in the photo (a face close-up, someone lying in the sand, cropped arms), never ask for
+  anything that needs hands (throwing, waving, touching): the model invents new ones. Move the face, hair, water,
+  sand or the camera instead.
 - "note": advice to the customer, in simple Hebrew, at most 70 characters, ONLY when this photo will hurt the video and
   another photo would do better. Problems worth a note: the main face is hidden, turned away or very small; a large group
   (animation will distort faces); a screenshot, document or photo of a screen; a near-duplicate of another photo (say which
