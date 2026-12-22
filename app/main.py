@@ -13,6 +13,7 @@ from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse
 
 from . import ai_storyboard, animate, photo_meta
+from . import styles
 from .render import render, render_continuous
 from .version import NOTE, VERSION
 from .storyboard import MOODS, default_storyboard, parse_storyboard
@@ -61,7 +62,7 @@ def _render_job(job: dict, jid: str, photos: list[Path], board, music: Path | No
             render_continuous(photos, out, board, music=music, progress=progress,
                               make_clips=make_clips, clip_seconds=animate.continuous_seconds())
         else:
-            render(photos, out, board, music=music, progress=progress, make_clips=make_clips)
+            styles.renderer(board.style)(photos, out, board, music=music, progress=progress, make_clips=make_clips)
     except Exception:
         if make_clips is None:
             raise
@@ -71,7 +72,7 @@ def _render_job(job: dict, jid: str, photos: list[Path], board, music: Path | No
             render_continuous(photos, out, board, music=music, progress=progress,
                               clip_seconds=animate.continuous_seconds())
         else:
-            render(photos, out, board, music=music, progress=progress)
+            styles.renderer(board.style)(photos, out, board, music=music, progress=progress)
 
 
 def _run(jid: str, board, ai: dict | None = None, with_clips: bool = False) -> None:
@@ -128,7 +129,7 @@ async def create_job(photos: list[UploadFile] = File(...), title: str = Form("")
                      mood: str = Form("neutral"), storyboard: str = Form(""),
                      order: str = Form("taken"), description: str = Form(""),
                      consent: str = Form(""), mode: str = Form("motion"),
-                     orientation: str = Form("portrait"),
+                     orientation: str = Form("portrait"), style: str = Form("plain"),
                      music: UploadFile | None = File(None)) -> dict:
     _cleanup()
     if not 1 <= len(photos) <= MAX_PHOTOS:
@@ -169,7 +170,8 @@ async def create_job(photos: list[UploadFile] = File(...), title: str = Form("")
         sequence = photo_meta.chronological_order(meta) if order != "manual" else None
         board = default_storyboard(len(saved), title=title,
                                    mood=mood if mood in MOODS else "neutral", order=sequence,
-                                   orientation=orientation)
+                                   orientation=orientation,
+                                   style="plain" if mode == "continuous" else style)
     jobs[jid] = {"status": "queued", "message": "ממתין בתור", "created": time.time(),
                  "storyboard": board.to_json(), "photos": saved, "music": track,
                  "mode": mode}
@@ -206,7 +208,9 @@ def rerender(jid: str, storyboard: str = Form(...), animate_now: str = Form(""),
         board = parse_storyboard(storyboard, len(job["photos"]))
     except (ValueError, TypeError):
         raise HTTPException(400, "התסריט לא תקין")
-    board.orientation = json.loads(job["storyboard"]).get("orientation", board.orientation)
+    kept = json.loads(job["storyboard"])  # shape and style were chosen at upload; an edit doesn't change them
+    board.orientation = kept.get("orientation", board.orientation)
+    board.style = kept.get("style", "plain")
     with_clips = animate_now == "yes"
     if with_clips:
         if not animate.enabled():

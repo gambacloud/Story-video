@@ -245,7 +245,11 @@ def render(photos: list[Path], out: Path, storyboard: Storyboard, music: Path | 
         segments.append(seg)
 
     progress("מרכיב את הסרטון")
-    total = sum(s.seconds for _, _, s in plan) + FADE
+    return finish(segments, sum(s.seconds for _, _, s in plan) + FADE, music, out, work)
+
+
+def finish(segments: list[Path], total: float, music: Path | None, out: Path, work: Path) -> Path:
+    """Join the segments without re-encoding and lay the music under them, trimmed and faded."""
     listing = work / "segments.txt"
     listing.write_text("".join(f"file '{s.name}'\n" for s in segments))
     cmd = [ffmpeg_exe(), "-y", "-hide_banner", "-loglevel", "error",

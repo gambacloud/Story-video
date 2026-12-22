@@ -233,6 +233,9 @@ def propose(photos: list[Path], meta: list[dict], fallback: Storyboard,
             f"Customer's title: {title.strip() or '(none, write one)'}\n"
             + ("The customer arranged the order by hand: keep it exactly.\n" if keep_order else "")
             + f"Canvas: {fallback.orientation} ({'16:9, watched on a TV' if fallback.orientation == 'landscape' else '9:16, watched on a phone'}).\n"
+            + ("Style: polaroid album. Every photo is a card with a white writing margin: you may caption up to half "
+               "of the photos, at most 25 characters, like words written by hand on the back of a photo.\n"
+               if fallback.style == "polaroid" and not continuous else "")
             + (CONTINUOUS_NOTE if continuous else MOMENTS_NOTE if moments else f"Photos you may animate: {animate_max}.\n")
             + "Photos follow in the suggested order. Each is introduced by its number, date taken and size.")}]
         for shot in fallback.shots:
@@ -275,6 +278,7 @@ def propose(photos: list[Path], meta: list[dict], fallback: Storyboard,
         if title.strip():
             raw["title"] = title.strip()  # the customer's own title always wins
         raw["orientation"] = fallback.orientation  # the customer's choice, not Claude's
+        raw["style"] = fallback.style
         if animate_max or continuous or moments:
             report["animate_prompts"] = {str(x.get("photo")): x.get("prompt", "") for x in raw.get("shots", [])
                                          if isinstance(x, dict) and x.get("animate")}

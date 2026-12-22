@@ -15,7 +15,8 @@ MOTIONS = ("zoom_in", "zoom_out", "pan_left", "pan_right", "static")
 # (seen in the first real run). "fade" is the soft crossfade people expect. An old board saying "dissolve" becomes "fade".
 TRANSITIONS = ("fade", "slideleft", "slideright", "wipeleft", "circleopen", "zoomin")
 MOODS = ("neutral", "nostalgic", "joyful")
-ORIENTATIONS = ("portrait", "landscape")   # 720x1280 for phones and stories, 1280x720 for a TV
+ORIENTATIONS = ("portrait", "landscape")
+STYLES = ("plain", "polaroid")   # how each moment is framed; the customer's choice, never Claude's   # 720x1280 for phones and stories, 1280x720 for a TV
 
 MIN_SECONDS, MAX_SECONDS, DEFAULT_SECONDS = 1.5, 6.0, 2.5
 MAX_CAPTION, MAX_TITLE, MAX_CLOSING, MAX_PROMPT, MAX_NOTE = 40, 60, 50, 300, 90
@@ -39,6 +40,7 @@ class Storyboard:
     closing: str = ""               # shown over the closing photo
     mood: str = "neutral"
     orientation: str = "portrait"
+    style: str = "plain"
     shots: list[Shot] = field(default_factory=list)
 
     def to_json(self) -> str:
@@ -49,12 +51,14 @@ _DEFAULT_MOTIONS = ("zoom_in", "zoom_out", "pan_left", "zoom_in", "pan_right")
 
 
 def default_storyboard(photo_count: int, title: str = "", mood: str = "neutral",
-                      order: list[int] | None = None, orientation: str = "portrait") -> Storyboard:
+                      order: list[int] | None = None, orientation: str = "portrait",
+                      style: str = "plain") -> Storyboard:
     order = order if order and sorted(order) == list(range(photo_count)) else list(range(photo_count))
     shots = [Shot(photo=p, motion=_DEFAULT_MOTIONS[n % len(_DEFAULT_MOTIONS)])
              for n, p in enumerate(order)]
     return Storyboard(title=title[:MAX_TITLE], mood=mood if mood in MOODS else "neutral", shots=shots,
-                      orientation=orientation if orientation in ORIENTATIONS else "portrait")
+                      orientation=orientation if orientation in ORIENTATIONS else "portrait",
+                      style=style if style in STYLES else "plain")
 
 
 def parse_storyboard(raw: str, photo_count: int) -> Storyboard:
@@ -99,4 +103,5 @@ def parse_storyboard(raw: str, photo_count: int) -> Storyboard:
             shots.append(Shot(photo=photo, motion=_DEFAULT_MOTIONS[photo % len(_DEFAULT_MOTIONS)]))
     closing = str(data.get("closing", ""))[:MAX_CLOSING]
     orientation = data.get("orientation") if data.get("orientation") in ORIENTATIONS else "portrait"
-    return Storyboard(title=title, closing=closing, mood=mood, shots=shots, orientation=orientation)
+    style = data.get("style") if data.get("style") in STYLES else "plain"
+    return Storyboard(title=title, closing=closing, mood=mood, shots=shots, orientation=orientation, style=style)

@@ -211,6 +211,16 @@
           </div>
         </div>
 
+        <div id="styleBox" class="field">
+          <span class="legend">עיצוב</span>
+          <div class="choices row">
+            <label class="choice"><input type="radio" name="style" value="plain" checked>
+              <span><b>נקי</b>התמונה על כל המסך</span></label>
+            <label class="choice"><input type="radio" name="style" value="polaroid">
+              <span><b>אלבום</b>תמונות פולארויד על שולחן</span></label>
+          </div>
+        </div>
+
         <details class="more">
           <summary>אווירה ומוזיקה</summary>
           <div class="inner two">
@@ -353,6 +363,11 @@ document.querySelectorAll("nav.steps button").forEach((b) => { b.onclick = () =>
 $("toStory").onclick = () => show(2);
 $("back1").onclick = () => show(1);
 
+// Continuous mode morphs full frames, so it has no album style.
+document.querySelectorAll('input[name="mode"]').forEach((r) => r.addEventListener("change", () => {
+  $("styleBox").hidden = document.querySelector('input[name="mode"]:checked')?.value === "continuous";
+}));
+
 // ---------- step 1: photos ----------
 // Quick technical check in the browser, no AI and no upload: size, darkness, blur.
 // Thresholds are first guesses; tune them on real photos.
@@ -449,6 +464,7 @@ $("go").onclick = async () => {
   form.append("order", manualOrder ? "manual" : "taken");
   form.append("description", $("description").value);
   form.append("mode", mode);
+  form.append("style", mode === "continuous" ? "plain" : (document.querySelector('input[name="style"]:checked')?.value ?? "plain"));
   form.append("orientation", document.querySelector('input[name="orientation"]:checked')?.value ?? "portrait");
   if ($("music").files[0]) form.append("music", $("music").files[0]);
   items.forEach((it) => form.append("photos", it.file));
