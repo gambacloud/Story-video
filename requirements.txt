@@ -5,3 +5,4 @@ pillow
 python-bidi
 imageio-ffmpeg
 httpx
+numpy

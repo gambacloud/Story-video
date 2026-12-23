@@ -33,6 +33,7 @@ A service that turns 10 to 30 photos into a short, emotional story video (about 
 - Photo advice: the page checks each photo in the browser as it is picked, no AI and no upload (short side under 700 px, mean brightness under 45, Laplacian variance under 25 on a 512 px copy; first-guess thresholds) and marks it. Claude adds `shot.note`, short Hebrew advice only for photos that will hurt the video (hidden or tiny faces, big groups, screenshots, near-duplicates); both show on the photo's row in the script editor.
 - Page: three steps (photos, story, script and video), two columns on wide screens. `/demo.mp4` serves `app/static/demo.mp4` as a sample result on the start page if the file exists (photos without faces).
 - `app/main.py`: FastAPI. Upload, background thread render, polling, download. Job state lives in memory and files in `/tmp`, so both are lost when the dyno restarts.
+- Every third-party import must be in `requirements.txt`: v0.23 imported numpy, which was only installed locally, and Heroku crashed at boot.
 - ffmpeg comes from `imageio-ffmpeg`, so no buildpack is needed. Hebrew titles go through `python-bidi` with Pillow's BASIC layout. Do not let raqm reorder them a second time.
 - Heroku cuts requests at 30 s, so anything long runs in the background.
 - The Procfile pins `--workers 1`: Heroku sets WEB_CONCURRENCY, uvicorn honours it, and in-memory job state then breaks across processes. Keep it at 1 until job state moves to Upstash.
