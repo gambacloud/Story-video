@@ -106,9 +106,11 @@ def _end_match(clip: Path, end_still: Path, work: Path) -> int | None:
 
 def expansion() -> str:
     """MiniMax rewrites our prompt before animating unless this is "disabled". A rewrite can add actions we didn't ask
-    for (hands, gestures). FAL_PROMPT_EXPANSION: disabled, balanced (fal's default) or quality."""
-    value = os.environ.get("FAL_PROMPT_EXPANSION", "balanced").strip().lower()
-    return value if value in ("disabled", "balanced", "quality") else "balanced"
+    for (hands, gestures). FAL_PROMPT_EXPANSION: disabled (our default since v0.25: the model then animates exactly
+    Claude's prompt, rules included; in an A/B run it moved as much and followed the prompt more closely), balanced
+    (fal's default) or quality."""
+    value = os.environ.get("FAL_PROMPT_EXPANSION", "disabled").strip().lower()
+    return value if value in ("disabled", "balanced", "quality") else "disabled"
 
 
 def resolution() -> str:
