@@ -195,7 +195,7 @@ def _one(still: Path, prompt: str, out: Path, model_id: str, end_still: Path | N
         result = httpx.get(job["response_url"], headers=auth, timeout=60).json()
         url = (result.get("video") or {}).get("url")
         if result.get("expanded_prompt"):  # what MiniMax actually animated after rewriting our prompt
-            report["expanded_prompt"] = str(result["expanded_prompt"])[:600]
+            report["expanded_prompt"] = str(result["expanded_prompt"])[:2500]
         if not url:
             raise RuntimeError("no video in the result")
         video = httpx.get(url, timeout=120, follow_redirects=True)
