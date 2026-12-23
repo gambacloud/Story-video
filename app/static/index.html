@@ -530,6 +530,7 @@ function done(job) {
     ? "זה הסרטון הסופי, עם ההנפשה. התמונות נמחקו מהשרת."
     : "תצוגה מקדימה בלי הנפשה, בחינם. אפשר לערוך ולעדכן כמה שרוצים.";
   $("video").src = `/api/jobs/${jobId}/video?r=${job.renders ?? 0}`;
+  keepVideo(jobId, job.renders ?? 0);
   $("dl").href = `/api/jobs/${jobId}/video?download=true`;
   $("resultBadge").textContent = final ? "סרטון סופי" : "תצוגה מקדימה";
   $("resultBadge").classList.toggle("ai", final);
@@ -810,21 +811,39 @@ async function loadSettings(list) {
 // ---------- share ----------
 // On phones, hand the video file itself to the share sheet (WhatsApp, mail, Telegram…).
 // Where the browser can't share files, offer a link instead.
+// The finished video is fetched into the page as soon as it is ready, for two reasons found in use:
+// 1. a phone allows the share sheet only for a few seconds after the tap; downloading 1 MB first used that time up;
+// 2. every deploy restarts the server and wipes its files, so a later fetch returned an error page,
+//    which WhatsApp then refused as a broken video.
+let videoFile = null;
+async function keepVideo(id, renders) {
+  videoFile = null;
+  try {
+    const res = await fetch(`/api/jobs/${id}/video?download=true&r=${renders}`);
+    if (!res.ok || !(res.headers.get("content-type") || "").startsWith("video/")) return;
+    const blob = await res.blob();
+    if (jobId === id) videoFile = new File([blob], "story.mp4", { type: "video/mp4" });
+  } catch {}
+}
+
 $("share").onclick = async () => {
   const url = new URL(`/api/jobs/${jobId}/video?download=true`, location.href).href;
   const text = (board?.title || $("title").value.trim()) || "הסרטון שלנו";
-  try {
-    $("share").disabled = true;
-    const blob = await (await fetch(url)).blob();
-    const file = new File([blob], "story.mp4", { type: "video/mp4" });
-    if (navigator.canShare && navigator.canShare({ files: [file] })) {
-      await navigator.share({ files: [file], title: text });
+  if (videoFile && navigator.canShare && navigator.canShare({ files: [videoFile] })) {
+    try {
+      await navigator.share({ files: [videoFile], title: text });
+      return;
+    } catch (err) {
+      if (err.name === "AbortError") return;  // the customer closed the share sheet
+    }
+  }
+  if (!videoFile) {  // not in the page: check that the server still has it before offering a link
+    const head = await fetch(url).catch(() => null);  // FastAPI answers GET only
+    if (!head || !head.ok) {
+      $("status").className = "status err";
+      $("status").textContent = "הסרטון כבר לא בשרת (השרת עלה מחדש). אפשר להוריד אותו אם הוא עוד פתוח כאן, או ליצור אותו שוב.";
       return;
     }
-  } catch (err) {
-    if (err.name === "AbortError") return;  // the customer closed the share sheet
-  } finally {
-    $("share").disabled = false;
   }
   $("waLink").href = `https://wa.me/?text=${encodeURIComponent(text + ": " + url)}`;
   $("mailLink").href = `mailto:?subject=${encodeURIComponent(text)}&body=${encodeURIComponent(url)}`;

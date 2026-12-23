@@ -1,3 +1,3 @@
 """Bump on every push so the page shows which build is live."""
-VERSION = "0.25"
-NOTE = "prompt rewrite by the video model off by default"
+VERSION = "0.25.1"
+NOTE = "share: video kept in the page, works after a server restart"
