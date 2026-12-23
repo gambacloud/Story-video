@@ -13,7 +13,7 @@ from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse
 
 from . import ai_storyboard, animate, photo_meta
-from . import styles
+from . import settings, styles
 from .render import render, render_continuous
 from .version import NOTE, VERSION
 from .storyboard import MOODS, default_storyboard, parse_storyboard
@@ -294,6 +294,26 @@ def config() -> dict:
         info["continuous_seconds"] = animate.continuous_seconds()
         info["price_per_second"] = animate._price(animate.model())
     return info
+
+
+@app.get("/api/settings")
+def get_settings() -> list[dict]:
+    """Test settings, shown in the debug panel only."""
+    if not DEBUG:
+        raise HTTPException(404, "לא זמין")
+    return settings.current()
+
+
+@app.post("/api/settings")
+def set_settings(name: str = Form(...), value: str = Form("")) -> list[dict]:
+    """Change one test setting until the next restart. Closed lists and ranges only (see settings.py)."""
+    if not DEBUG:
+        raise HTTPException(404, "לא זמין")
+    try:
+        settings.change(name, value)
+    except ValueError as err:
+        raise HTTPException(400, str(err))
+    return settings.current()
 
 
 @app.get("/demo.mp4")

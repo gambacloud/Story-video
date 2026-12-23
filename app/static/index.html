@@ -144,6 +144,10 @@
   details.debug .tbl { overflow-x:auto; }
   details.debug table { border-collapse:collapse; width:100%; font-size:12.5px; }
   details.debug th, details.debug td { border-bottom:1px solid var(--line); padding:5px 6px; text-align:start; white-space:nowrap; }
+  .settings { display:grid; gap:8px; margin-bottom:12px; }
+  .settings label { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.3fr); gap:8px; align-items:center; font-size:13.5px; }
+  .settings select, .settings input { padding:6px 8px; font-size:14px; direction:ltr; }
+  .settings .changed { color:var(--accent); font-weight:700; }
   details.debug .warn { color:var(--warn); }
   details.debug td.ltr { direction:ltr; text-align:right; unicode-bidi:isolate; }
 </style>
@@ -308,6 +312,8 @@
   <p id="ver" class="ver"></p>
   <details id="debug" class="debug" hidden>
     <summary>מידע טכני (מצב בדיקה)</summary>
+    <div class="sum"><b>הגדרות בדיקה</b> · משפיעות על הסרטון הבא, עד שהשרת עולה מחדש. ריק = מה שמוגדר ב־Heroku.</div>
+    <div id="settings" class="settings"></div>
     <div id="debugSum" class="sum"></div>
     <div class="tbl"><table><thead><tr>
       <th>#</th><th>קובץ</th><th>צולם</th><th>מיקום</th><th>מצלמה</th><th>גודל</th><th>תוכנה</th>
@@ -337,6 +343,7 @@ let demoReady = false;  // a sample video at /demo.mp4, shown until the customer
 fetch("/api/config").then((r) => r.json()).then((c) => {
   CONFIG = c;
   DEBUG = !!c.debug;
+  if (DEBUG) loadSettings();
   $("storyBox").hidden = !c.ai;
   $("modeBox").hidden = !c.animate;
   $("ver").textContent = c.debug
@@ -759,6 +766,44 @@ function showDebug(d) {
     return tr;
   });
   $("debugRows").replaceChildren(...rows);
+  $("debug").hidden = false;
+}
+
+// ---------- test settings (debug only) ----------
+async function loadSettings(list) {
+  if (!list) {
+    const res = await fetch("/api/settings");
+    if (!res.ok) return;
+    list = await res.json();
+  }
+  $("settings").replaceChildren(...list.map((s) => {
+    const row = document.createElement("label");
+    const name = document.createElement("span");
+    name.textContent = s.label + (s.changed ? " ●" : "");
+    if (s.changed) name.className = "changed";
+    let input;
+    if (s.values) {
+      input = document.createElement("select");
+      input.innerHTML = `<option value="">(Heroku)</option>` + s.values.map((v) => `<option>${v}</option>`).join("");
+      input.value = s.changed ? s.value : "";
+    } else {
+      input = document.createElement("input");
+      input.type = "number"; input.min = s.range[0]; input.max = s.range[1]; input.step = "1";
+      input.placeholder = `${s.value} (Heroku)`;
+      if (s.changed) input.value = s.value;
+    }
+    input.onchange = async () => {
+      const form = new FormData();
+      form.append("name", s.name);
+      form.append("value", input.value);
+      const res = await fetch("/api/settings", { method: "POST", body: form });
+      const body = await res.json();
+      if (!res.ok) { alert(body.detail || "שגיאה"); return loadSettings(); }
+      loadSettings(body);
+    };
+    row.append(name, input);
+    return row;
+  }));
   $("debug").hidden = false;
 }
 
