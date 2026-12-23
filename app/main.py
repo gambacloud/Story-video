@@ -13,7 +13,7 @@ from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 
 from . import ai_storyboard, animate, photo_meta
-from . import auth, settings, styles
+from . import auth, quota, settings, styles
 from .render import render, render_continuous
 from .version import NOTE, VERSION
 from .storyboard import MOODS, default_storyboard, parse_storyboard
@@ -212,7 +212,7 @@ async def create_job(photos: list[UploadFile] = File(...), title: str = Form("")
 
 
 @app.post("/api/jobs/{jid}/render")
-def rerender(jid: str, storyboard: str = Form(...), animate_now: str = Form(""),
+def rerender(jid: str, request: Request, storyboard: str = Form(...), animate_now: str = Form(""),
              consent: str = Form("")) -> dict:
     """Stage 2: render the customer's edited script again. animate_now=yes sends the marked shots to fal,
     which needs the consent box; anything else is another free preview."""
@@ -236,6 +236,10 @@ def rerender(jid: str, storyboard: str = Form(...), animate_now: str = Form(""),
             raise HTTPException(400, "הנפשה לא זמינה כרגע")
         if consent != "yes":  # photos go to the animation service only with explicit consent
             raise HTTPException(400, "צריך לסמן את האישור לשליחת התמונות להנפשה")
+        email = getattr(request.state, "email", None)
+        if email and not auth.is_admin(email) and not quota.take(email):  # the pilot's daily limit
+            raise HTTPException(429, f"בשלב הניסיון אפשר {quota.limit()} סרטונים מונפשים ביום. "
+                                     "התצוגה המקדימה נשארת בחינם, ומחר אפשר שוב.")
         if job["mode"] == "continuous":
             ai_storyboard._all_animated(board)
         elif job["mode"] == "moments":
@@ -303,6 +307,10 @@ def config(request: Request) -> dict:
             "animate": ai_storyboard.enabled() and animate.enabled(),
             "auth": {"enabled": auth.enabled(), "client_id": auth.client_id() if auth.enabled() else None,
                      "email": email}}
+    if email and not auth.is_admin(email):
+        info["quota"] = {"limit": quota.limit(), "used": quota.used(email)}
+    if debug:
+        info["quota_store"] = quota.store()
     if debug:  # names of the key config vars found (never the values), and what's in this build
         info["ai_keys"] = [name for name, _ in ai_storyboard._keys()]
         info["ai_model"] = ai_storyboard.os.environ.get("AI_MODEL", "").strip() or ai_storyboard.DEFAULT_MODEL

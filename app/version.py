@@ -1,3 +1,3 @@
 """Bump on every push so the page shows which build is live."""
-VERSION = "0.26"
-NOTE = "Google sign-in gate (off until configured), debug for admins only"
+VERSION = "0.27"
+NOTE = "pilot: 2 animated videos a day per guest"

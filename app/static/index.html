@@ -676,6 +676,12 @@ function swap(i, j) {
   openShot = j;  // keep the moved photo open
   drawEditor();
 }
+function quotaLine() {
+  const q = CONFIG.quota;
+  if (!q) return "";
+  const left = Math.max(q.limit - q.used, 0);
+  return left ? ` נשארו לך היום ${left} מתוך ${q.limit} סרטונים מונפשים.` : " ניצלת היום את הסרטונים המונפשים. מחר אפשר שוב.";
+}
 function animInfo() {
   const price = CONFIG.price_per_second;
   if (allAnimated()) {
@@ -690,6 +696,8 @@ function animInfo() {
       : "סמנו בתסריט תמונה אחת או יותר להנפשה.";
     $("animateBtn").disabled = n === 0;
   }
+  $("animInfo").textContent += quotaLine();
+  if (CONFIG.quota && CONFIG.quota.used >= CONFIG.quota.limit) $("animateBtn").disabled = true;
 }
 
 $("eTitle").oninput = () => { board.title = $("eTitle").value; const t = document.querySelector("#shots li:first-child .txt"); if (t) t.textContent = board.title || "כותרת הפתיחה"; };
@@ -711,6 +719,7 @@ async function rerender(withClips) {
     const res = await fetch(`/api/jobs/${jobId}/render`, { method: "POST", body: form });
     const body = await res.json();
     if (!res.ok) throw new Error(body.detail || "שגיאה");
+    if (withClips && CONFIG.quota) CONFIG.quota.used += 1;
     working(withClips ? "מנפישים ומרכיבים" : "מעדכנים את התצוגה המקדימה",
             withClips ? "שולחים את התמונות להנפשה ומרכיבים את הסרטון הסופי. כמה דקות." : "בלי הנפשה, בחינם. פחות מדקה.");
     poll();
