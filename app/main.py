@@ -9,11 +9,11 @@ import time
 import uuid
 from pathlib import Path
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 
 from . import ai_storyboard, animate, photo_meta
-from . import settings, styles
+from . import auth, settings, styles
 from .render import render, render_continuous
 from .version import NOTE, VERSION
 from .storyboard import MOODS, default_storyboard, parse_storyboard
@@ -32,6 +32,25 @@ render_slot = threading.Semaphore(1)  # one render at a time keeps a small dyno 
 
 # Heroku config var SHOW_DEBUG=true turns on the technical panel; unset it to hide.
 DEBUG = os.environ.get("SHOW_DEBUG", "").strip().lower() in ("1", "true", "yes", "on")
+
+# Paths open without signing in: the page itself, its settings, sign-in, health, the sample video, and a finished
+# video by its id (the id is a random uuid; a video shared as a link must play for people without an account).
+OPEN = ("/", "/api/config", "/api/auth/google", "/api/auth/logout", "/health", "/demo.mp4")
+
+
+@app.middleware("http")
+async def gate(request: Request, call_next):
+    """With sign-in on, every other path needs the signed cookie."""
+    path = request.url.path
+    request.state.email = auth.read_cookie(request.cookies.get(auth.COOKIE))
+    if auth.enabled() and path not in OPEN and not path.endswith("/video") and not request.state.email:
+        return JSONResponse({"detail": "צריך להתחבר"}, status_code=401)
+    return await call_next(request)
+
+
+def _debug_for(request: Request) -> bool:
+    """The debug panel and test settings: only with SHOW_DEBUG, and with sign-in on, only for admins."""
+    return DEBUG and auth.is_admin(getattr(request.state, "email", None))
 
 
 def _cleanup() -> None:
@@ -255,10 +274,11 @@ def _video_path(jid: str) -> Path:
 
 
 @app.get("/api/jobs/{jid}")
-def job_status(jid: str) -> dict:
+def job_status(jid: str, request: Request) -> dict:
     job = jobs.get(jid)
     if job:
-        out = {k: v for k, v in job.items() if k not in ("created", "storyboard", "photos", "music")}
+        hidden = ("created", "storyboard", "photos", "music") + (() if _debug_for(request) else ("debug", "error"))
+        out = {k: v for k, v in job.items() if k not in hidden}
         out["storyboard"] = json.loads(job["storyboard"])
         return out
     if _video_path(jid).exists():  # rendered, even if this process didn't track it
@@ -276,10 +296,14 @@ def job_video(jid: str, download: bool = False) -> FileResponse:
 
 
 @app.get("/api/config")
-def config() -> dict:
-    info = {"debug": DEBUG, "ai": ai_storyboard.enabled(), "version": VERSION,
-            "animate": ai_storyboard.enabled() and animate.enabled()}
-    if DEBUG:  # names of the key config vars found (never the values), and what's in this build
+def config(request: Request) -> dict:
+    debug = _debug_for(request)
+    email = getattr(request.state, "email", None)
+    info = {"debug": debug, "ai": ai_storyboard.enabled(), "version": VERSION,
+            "animate": ai_storyboard.enabled() and animate.enabled(),
+            "auth": {"enabled": auth.enabled(), "client_id": auth.client_id() if auth.enabled() else None,
+                     "email": email}}
+    if debug:  # names of the key config vars found (never the values), and what's in this build
         info["ai_keys"] = [name for name, _ in ai_storyboard._keys()]
         info["ai_model"] = ai_storyboard.os.environ.get("AI_MODEL", "").strip() or ai_storyboard.DEFAULT_MODEL
         info["note"] = NOTE
@@ -296,18 +320,42 @@ def config() -> dict:
     return info
 
 
+@app.post("/api/auth/google")
+def sign_in(credential: str = Form(...)) -> JSONResponse:
+    """Google's button posts its ID token here; a good one becomes a signed cookie."""
+    if not auth.enabled():
+        raise HTTPException(404, "לא זמין")
+    try:
+        email = auth.verify_google(credential)
+    except ValueError as err:
+        raise HTTPException(401, str(err))
+    if not auth.allowed(email):
+        raise HTTPException(403, "החשבון הזה עוד לא ברשימת המוזמנים")
+    res = JSONResponse({"email": email})
+    res.set_cookie(auth.COOKIE, auth.make_cookie(email), max_age=auth.MAX_AGE, httponly=True, secure=True,
+                   samesite="lax")
+    return res
+
+
+@app.post("/api/auth/logout")
+def sign_out() -> JSONResponse:
+    res = JSONResponse({"ok": True})
+    res.delete_cookie(auth.COOKIE)
+    return res
+
+
 @app.get("/api/settings")
-def get_settings() -> list[dict]:
+def get_settings(request: Request) -> list[dict]:
     """Test settings, shown in the debug panel only."""
-    if not DEBUG:
+    if not _debug_for(request):
         raise HTTPException(404, "לא זמין")
     return settings.current()
 
 
 @app.post("/api/settings")
-def set_settings(name: str = Form(...), value: str = Form("")) -> list[dict]:
+def set_settings(request: Request, name: str = Form(...), value: str = Form("")) -> list[dict]:
     """Change one test setting until the next restart. Closed lists and ranges only (see settings.py)."""
-    if not DEBUG:
+    if not _debug_for(request):
         raise HTTPException(404, "לא זמין")
     try:
         settings.change(name, value)

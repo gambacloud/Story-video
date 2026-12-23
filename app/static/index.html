@@ -159,6 +159,12 @@
     <p class="lead">בוחרים תמונות, מקבלים סרטון קצר ומרגש.</p>
   </header>
 
+  <section id="gate" class="card" hidden style="max-width:460px;margin:8px auto 0;align-items:center;text-align:center">
+    <h2>כניסה<small>בשלב הזה השירות פתוח למוזמנים. נכנסים עם חשבון Google.</small></h2>
+    <div id="gbtn" style="min-height:44px"></div>
+    <p id="gateMsg" class="status" role="status"></p>
+  </section>
+
   <nav class="steps" aria-label="שלבים">
     <button type="button" data-step="1" aria-current="step"><b>1</b>תמונות</button>
     <button type="button" data-step="2" disabled><b>2</b>הסיפור</button>
@@ -310,6 +316,7 @@
   </div>
 
   <p id="ver" class="ver"></p>
+  <p id="who" class="ver" hidden><span id="whoMail"></span> · <a href="#" id="logout">יציאה</a></p>
   <details id="debug" class="debug" hidden>
     <summary>מידע טכני (מצב בדיקה)</summary>
     <div class="sum"><b>הגדרות בדיקה</b> · משפיעות על הסרטון הבא, עד שהשרת עולה מחדש. ריק = מה שמוגדר ב־Heroku.</div>
@@ -342,6 +349,8 @@ let demoReady = false;  // a sample video at /demo.mp4, shown until the customer
 
 fetch("/api/config").then((r) => r.json()).then((c) => {
   CONFIG = c;
+  if (c.auth?.enabled && !c.auth.email) return showGate(c.auth.client_id);
+  if (c.auth?.email) { $("whoMail").textContent = c.auth.email; $("who").hidden = false; }
   DEBUG = !!c.debug;
   if (DEBUG) loadSettings();
   $("storyBox").hidden = !c.ai;
@@ -353,6 +362,37 @@ fetch("/api/config").then((r) => r.json()).then((c) => {
 }).catch(() => {});
 
 $("demo").addEventListener("loadeddata", () => { demoReady = true; $("demo").hidden = items.length > 0; });
+
+// ---------- sign-in gate (only when the server has GOOGLE_CLIENT_ID and SESSION_SECRET) ----------
+function showGate(clientId) {
+  document.querySelector("nav.steps").hidden = true;
+  $("layout").hidden = true;
+  $("gate").hidden = false;
+  const script = document.createElement("script");
+  script.src = "https://accounts.google.com/gsi/client";
+  script.async = true;
+  script.onload = () => {
+    google.accounts.id.initialize({ client_id: clientId, callback: signedIn, ux_mode: "popup" });
+    google.accounts.id.renderButton($("gbtn"), { theme: "outline", size: "large", text: "continue_with", locale: "he", shape: "pill" });
+  };
+  script.onerror = () => { $("gateMsg").className = "status err"; $("gateMsg").textContent = "לא הצלחנו לטעון את הכניסה של Google"; };
+  document.head.appendChild(script);
+}
+async function signedIn(resp) {
+  const form = new FormData();
+  form.append("credential", resp.credential);
+  $("gateMsg").className = "status";
+  $("gateMsg").textContent = "מתחברים…";
+  const res = await fetch("/api/auth/google", { method: "POST", body: form });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) { $("gateMsg").className = "status err"; $("gateMsg").textContent = body.detail || "הכניסה נכשלה"; return; }
+  location.reload();
+}
+$("logout").onclick = async (e) => {
+  e.preventDefault();
+  await fetch("/api/auth/logout", { method: "POST" });
+  location.reload();
+};
 
 // ---------- steps ----------
 function show(step) {
