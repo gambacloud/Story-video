@@ -23,7 +23,7 @@ from PIL import Image, ImageDraw, ImageFilter, ImageOps
 from .. import render as R
 from ..storyboard import Shot, Storyboard
 
-DROP = 0.7                       # seconds for the next card to land
+DROP = 0.9                       # seconds for the next card to land (0.7 felt like a jolt in the first real run)
 PAD, MARGIN = 26, 150            # white border around the photo, and the writing margin below it
 CARD_RGB = (251, 249, 244)
 INK = (70, 64, 56, 255)
@@ -36,7 +36,7 @@ def _window(src: Path) -> tuple[int, int]:
         w, h = ImageOps.exif_transpose(im).size
     ratio = w / h
     shape = 4 / 3 if ratio > 1.15 else 3 / 4 if ratio < 0.87 else 1.0
-    max_w, max_h = R.W * 0.82, R.H * 0.58 - MARGIN
+    max_w, max_h = R.W * 0.82, R.H * 0.66 - MARGIN  # portrait cards were small on a tall screen
     ww = min(max_w, max_h * shape)
     return int(ww) // 2 * 2, int(ww / shape) // 2 * 2
 
