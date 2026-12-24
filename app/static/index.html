@@ -39,7 +39,8 @@
 
   .layout { display:grid; gap:20px; align-items:start; }
   @media (min-width: 900px) {
-    .layout { grid-template-columns: minmax(0, 1fr) 380px; }
+    .layout { grid-template-columns: 340px minmax(0, 1fr); }
+    aside.side { order:-1; }  /* in Hebrew the first column is on the right: the guide, then the work */
     aside.side { position:sticky; top:16px; }
   }
   @media (max-width: 899px) { .layout.video-first aside.side { order:-1; } }
@@ -86,6 +87,7 @@
   .thumb .w { position:absolute; top:4px; left:4px; background:#f3c14b; color:#3a2a00; font-size:12px; font-weight:700; width:22px; height:22px; border-radius:50%; display:grid; place-items:center; }
   .warns { margin:0; padding:10px 12px; border-radius:10px; background:color-mix(in srgb, #f3c14b 18%, var(--card)); font-size:14px; display:flex; flex-direction:column; gap:4px; list-style:none; }
   .note { margin:0; padding:8px 10px; border-radius:10px; background:color-mix(in srgb, #f3c14b 18%, var(--card)); font-size:14px; }
+  .ver a { color:inherit; }
   .trouble { display:flex; flex-direction:column; gap:8px; margin-top:16px; padding:14px 16px; border-radius:14px;
     border:1px solid color-mix(in srgb, #f3c14b 60%, var(--line)); background:color-mix(in srgb, #f3c14b 12%, var(--card)); font-size:14px; }
   .signin { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px 16px;
@@ -138,7 +140,10 @@
   .shot .mv { display:flex; gap:8px; }
   .shot .mv button { flex:1; border:1px solid var(--line); background:var(--card); color:var(--ink); border-radius:10px; min-height:44px; font:inherit; cursor:pointer; }
   .shot .mv button:disabled { opacity:.4; }
-  @media (max-width: 899px) { #mosaic { display:none !important; } #sideIntro:has(#demo[hidden]) { display:none; } }
+  @media (max-width: 899px) { #mosaic { display:none !important; } }
+  .kinds { margin:0; padding:0; list-style:none; display:flex; flex-direction:column; gap:8px; font-size:14px; }
+  .kinds b { color:var(--ink); }
+  .kinds li { color:var(--muted); }
   .animbox { border:1px solid color-mix(in srgb, var(--accent) 40%, var(--line)); background:color-mix(in srgb, var(--accent) 5%, var(--card));
     border-radius:14px; padding:14px; display:flex; flex-direction:column; gap:10px; }
 
@@ -307,6 +312,12 @@
           <li>רואים תצוגה מקדימה ועורכים</li>
           <li>מנפישים ומקבלים סרטון סופי</li>
         </ol>
+        <span class="badge">שלושה סוגי סרטונים</span>
+        <ul class="kinds">
+          <li><b>תנועה</b> · כמו מצגת: התמונות זזות ומתחלפות. חינם, עד 30 תמונות.</li>
+          <li class="ai-only" hidden><b>רגעים</b> · כל תמונה מתעוררת לחיים. לטיולים ולאירועים. <span data-capinfo="moments_max"></span></li>
+          <li class="ai-only" hidden><b>רצף</b> · כל תמונה מתמזגת לבאה. לגדילה ולשינוי לאורך שנים. <span data-capinfo="continuous_max"></span></li>
+        </ul>
       </div>
       <div id="result" class="card" hidden>
         <span id="resultBadge" class="badge">תצוגה מקדימה</span>
@@ -377,9 +388,12 @@ function applyConfig(c) {
   $("storyBox").hidden = !c.ai;
   $("modeBox").hidden = !c.animate;
   capsText();
-  if (c.animate && c.moments_max) {  // say the animated limit before people pick, not after
-    $("pickHint").textContent = `הכי יפה עם 10 עד 20 תמונות. לסרטון מונפש: עד ${c.moments_max}. את הסדר נקבע לפי מתי צולמו.`;
-  }
+  document.querySelectorAll(".ai-only").forEach((el) => { el.hidden = !c.animate; });
+  document.querySelectorAll("[data-capinfo]").forEach((el) => {  // limits said before picking, not after
+    const n = c[el.dataset.capinfo];
+    el.textContent = n ? `כרגע עד ${n} תמונות.` : "";
+  });
+  if (c.animate) $("pickHint").textContent = "הכי יפה עם 10 עד 20 תמונות. לסרטון מונפש פחות: ראו את סוגי הסרטונים. את הסדר נקבע לפי מתי צולמו.";
   $("ver").textContent = c.debug
     ? `v${c.version} · ${c.note} · AI: ${c.ai ? c.ai_model + " (" + c.ai_keys.join(", ") + ")" : "off, no ANTHROPIC_API_KEY"}`
       + ` · animate: ${c.animate ? c.animate_model + " ×" + c.animate_max : "off"}`
