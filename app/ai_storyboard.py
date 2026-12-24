@@ -79,12 +79,18 @@ Rules:
   Avoid large groups, small faces, text or signs, and busy crowds: those distort.
   Avoid the words gentle, slow, slight and subtle in prompts: they make the model hold still.
   For each, "prompt" is one English sentence describing clear, natural motion that a viewer notices at once
-  (people turn, laugh, gesture or walk; water flows; leaves and hair move) plus a confident camera move, for example
-  "the mother turns toward the camera and laughs, the wind lifts her hair, the camera pushes in toward her face".
+  (a person moves; water flows; leaves and hair move) plus a confident camera move.
+  VARIETY: no two clips in one video may share the same main action. Laughing is allowed in one clip at most.
+  Read each photo for its own action: what were they just doing, what is around them? Ideas that need no hands:
+  turning to look at each other, a kiss on the cheek, a wink, eyes closing in a wide smile, raising eyebrows and
+  grinning, looking up at the sky, glancing at the view and back, resting a head on a shoulder, a nod, leaning back,
+  hair blown across the face, a deep breath of sea air. And the world around: waves, sunset light, city lights coming
+  on, steam from a cup, flags, leaves, people walking behind. Camera moves vary too: push in, pull back, orbit, crane
+  up, drift sideways.
   Never add people, objects or text, never change faces or clothes. Other shots: "animate": false, "prompt": "".
   Hands are where video models fail: in selfies and close group shots one arm holds the camera and others hug, so a
-  "wave" or "raises a hand" makes the model grow an extra hand. There, move faces and the camera instead (burst out
-  laughing, lean their heads together, the camera pushes in) and end every such prompt with
+  "wave" or "raises a hand" makes the model grow an extra hand. There, move faces, hair and the camera instead and
+  end every such prompt with
   "hands and arms stay where they are". Use hand gestures only when the hands are fully visible and free.
   When no hands are visible in the photo (a face close-up, someone lying in the sand, cropped arms), never ask for
   anything that needs hands (throwing, waving, touching): the model invents new ones. Move the face, hair, water,
@@ -176,13 +182,14 @@ def moments_note(beats: int = 1, clip_seconds: float = 5.0) -> str:
     """The moments-mode instructions. beats=2 asks for an action and then a reaction, one after the other."""
     shown = max(3.5, clip_seconds - 0.5)
     action = ("- Two beats in sequence, never at the same time: an action, then a reaction to it, for example "
-              "\"bursts out laughing, then turns to the friend beside him and leans in\". The first beat fills the first "
+              "\"looks out at the sea, then turns to her friend and rests her head on his shoulder\". The first beat fills the first "
               "half of the clip, the second beat the second half (that example shows the pattern only: write each "
               "photo's own beats from what is in it). Models handle one thing after another far better than two "
               "things at once.\n"
               if beats == 2 else
-              "- One big, explicit action per clip, with strong verbs: not \"smiles\" but \"bursts out laughing and turns "
-              "to the camera\"; not \"sits\" but \"stands up and walks toward the camera\".\n")
+              "- One big, explicit action per clip, with strong verbs: not \"smiles\" but \"turns to the camera with a wide "
+              "grin\"; not \"sits\" but \"stands up and walks toward the camera\". A different action for every "
+              "photo.\n")
     return ("MODE: moments. Every photo becomes its own short living clip, and ordinary soft transitions join them, so "
             "each moment breathes on its own. Ignore the animation limit: every shot gets \"animate\": true and a "
             "\"prompt\" about THIS photo only (nothing about the next photo).\n"
@@ -199,7 +206,7 @@ def _all_animated(board: Storyboard, continuous: bool = True) -> None:
         shot.animate = True
         if not shot.prompt.strip():
             if not continuous:
-                shot.prompt = "the people turn toward the camera and laugh, wind moves hair and clothes, the camera pushes in"
+                shot.prompt = "the people turn toward the camera, wind moves hair and clothes, the camera pushes in"
             elif n == len(board.shots) - 1:
                 shot.prompt = "natural motion, the camera drifts in, ending on a still frame"
             else:
