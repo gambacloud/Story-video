@@ -179,7 +179,7 @@
     <div>
       <!-- Step 1: photos -->
       <section id="step1" class="card">
-        <h2>בחירת תמונות<small>עד 30. מסודרות לפי תאריך הצילום.</small></h2>
+        <h2>בחירת תמונות<small id="pickHint">הכי יפה עם 10 עד 20 תמונות. את הסדר נקבע לפי מתי צולמו.</small></h2>
         <label class="drop" for="files">
           <strong>בחירת תמונות</strong>
           <span>מהגלריה או מהמחשב</span>
@@ -376,10 +376,10 @@ function applyConfig(c) {
   if (DEBUG) loadSettings();
   $("storyBox").hidden = !c.ai;
   $("modeBox").hidden = !c.animate;
-  document.querySelectorAll("[data-cap]").forEach((el) => {  // the trial limits, from the server's settings
-    const n = c[el.dataset.cap];
-    el.textContent = n ? `כרגע עד ${n} תמונות` : "";
-  });
+  capsText();
+  if (c.animate && c.moments_max) {  // say the animated limit before people pick, not after
+    $("pickHint").textContent = `הכי יפה עם 10 עד 20 תמונות. לסרטון מונפש: עד ${c.moments_max}. את הסדר נקבע לפי מתי צולמו.`;
+  }
   $("ver").textContent = c.debug
     ? `v${c.version} · ${c.note} · AI: ${c.ai ? c.ai_model + " (" + c.ai_keys.join(", ") + ")" : "off, no ANTHROPIC_API_KEY"}`
       + ` · animate: ${c.animate ? c.animate_model + " ×" + c.animate_max : "off"}`
@@ -497,6 +497,7 @@ function draw() {
   const warned = items.map((it, i) => [i, it.warn]).filter(([, w]) => w?.length);
   $("warns").replaceChildren(...warned.map(([i, w]) => { const li = document.createElement("li"); li.textContent = `תמונה ${i + 1}: ${w.join(", ")}`; return li; }));
   $("warns").hidden = !warned.length;
+  capsText();
   $("toStory").disabled = items.length === 0;
   $("toStory").textContent = items.length ? `המשך עם ${items.length} תמונות` : "המשך";
   document.querySelector('nav.steps button[data-step="2"]').disabled = items.length === 0;
@@ -505,6 +506,16 @@ function draw() {
   m.hidden = items.length === 0;
   $("demo").hidden = items.length > 0 || !demoReady;
 }
+// Each style's limit, next to it in step 2; in red when more photos are picked than it takes.
+function capsText() {
+  document.querySelectorAll("[data-cap]").forEach((el) => {
+    const n = CONFIG[el.dataset.cap];
+    const over = n && items.length > n;
+    el.textContent = !n ? "" : over ? `בחרתם ${items.length}, כאן אפשר עד ${n}` : `כרגע עד ${n} תמונות`;
+    el.style.color = over ? "var(--err)" : "";
+  });
+}
+
 function move(i, step) {
   const j = i + step;
   if (j < 0 || j >= items.length) return;
@@ -515,7 +526,7 @@ function move(i, step) {
 $("files").onchange = (e) => {
   const picked = [...e.target.files].sort((a, b) => a.lastModified - b.lastModified);
   for (const f of picked) {
-    if (items.length >= MAX) { $("status1").textContent = `עד ${MAX} תמונות`; break; }
+    if (items.length >= MAX) { $("status1").textContent = `נכנסו ${MAX} תמונות, זה המקסימום. אפשר להסיר תמונה ולהוסיף אחרת.`; break; }
     const item = { file: f, url: URL.createObjectURL(f) };
     items.push(item);
     checkPhoto(item).then(draw);

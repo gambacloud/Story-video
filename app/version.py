@@ -1,3 +1,3 @@
 """Bump on every push so the page shows which build is live."""
-VERSION = "0.29.2"
-NOTE = "friendlier example, limits shown on each style"
+VERSION = "0.29.3"
+NOTE = "photo limits told before picking"
