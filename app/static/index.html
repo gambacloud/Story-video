@@ -200,7 +200,7 @@
         </div>
         <div id="storyBox" class="field" hidden>
           <label for="description">במשפט: מי, לאן ולמה</label>
-          <textarea id="description" rows="3" maxlength="500" placeholder="למשל: טיול שורשים לפולין, אמא ושני בנים, בעקבות סבא שנולד בלודז'"></textarea>
+          <textarea id="description" rows="3" maxlength="500" placeholder="למשל: חופשה משפחתית באילת, אנחנו והילדים, הפעם הראשונה של יואב בים"></textarea>
         </div>
 
         <div class="field">
@@ -217,11 +217,11 @@
           <span class="legend">סגנון</span>
           <div class="choices">
             <label class="choice"><input type="radio" name="mode" value="motion" checked>
-              <span><b>תנועה</b>כמו מצגת: התמונות זזות ומתחלפות</span></label>
+              <span><b>תנועה</b>כמו מצגת: התמונות זזות ומתחלפות. חינם, עד 30 תמונות</span></label>
             <label class="choice"><input type="radio" name="mode" value="moments">
-              <span><b>רגעים</b>כל תמונה מתעוררת לחיים. לטיולים ולאירועים</span></label>
+              <span><b>רגעים</b>כל תמונה מתעוררת לחיים. לטיולים ולאירועים. <span class="cap" data-cap="moments_max"></span></span></label>
             <label class="choice"><input type="radio" name="mode" value="continuous">
-              <span><b>רצף</b>כל תמונה הופכת לבאה. לגדילה ולשינוי לאורך שנים</span></label>
+              <span><b>רצף</b>כל תמונה מתמזגת לבאה. לגדילה ולשינוי לאורך שנים. <span class="cap" data-cap="continuous_max"></span></span></label>
           </div>
         </div>
 
@@ -376,6 +376,10 @@ function applyConfig(c) {
   if (DEBUG) loadSettings();
   $("storyBox").hidden = !c.ai;
   $("modeBox").hidden = !c.animate;
+  document.querySelectorAll("[data-cap]").forEach((el) => {  // the trial limits, from the server's settings
+    const n = c[el.dataset.cap];
+    el.textContent = n ? `כרגע עד ${n} תמונות` : "";
+  });
   $("ver").textContent = c.debug
     ? `v${c.version} · ${c.note} · AI: ${c.ai ? c.ai_model + " (" + c.ai_keys.join(", ") + ")" : "off, no ANTHROPIC_API_KEY"}`
       + ` · animate: ${c.animate ? c.animate_model + " ×" + c.animate_max : "off"}`
