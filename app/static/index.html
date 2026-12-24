@@ -86,6 +86,8 @@
   .thumb .w { position:absolute; top:4px; left:4px; background:#f3c14b; color:#3a2a00; font-size:12px; font-weight:700; width:22px; height:22px; border-radius:50%; display:grid; place-items:center; }
   .warns { margin:0; padding:10px 12px; border-radius:10px; background:color-mix(in srgb, #f3c14b 18%, var(--card)); font-size:14px; display:flex; flex-direction:column; gap:4px; list-style:none; }
   .note { margin:0; padding:8px 10px; border-radius:10px; background:color-mix(in srgb, #f3c14b 18%, var(--card)); font-size:14px; }
+  .trouble { display:flex; flex-direction:column; gap:8px; margin-top:16px; padding:14px 16px; border-radius:14px;
+    border:1px solid color-mix(in srgb, #f3c14b 60%, var(--line)); background:color-mix(in srgb, #f3c14b 12%, var(--card)); font-size:14px; }
   .signin { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px 16px;
     border:1px solid var(--line); border-radius:14px; padding:10px 14px; background:var(--card); margin:0 0 16px; font-size:14px; color:var(--muted); }
   .card .signin { margin:0; }
@@ -322,7 +324,15 @@
     </aside>
   </div>
 
+  <div id="trouble" class="trouble" hidden>
+    <b>משהו לא עבד כמו שצריך?</b>
+    <span>אפשר לשלוח לנו את הפרטים הטכניים בלחיצה. אין בהם תמונות, רק מה שקרה ובאיזה מכשיר.</span>
+    <p id="troubleTip" class="hint" hidden></p>
+    <div class="bar"><button id="troubleShare" class="go" type="button">שליחה (וואטסאפ / מייל)</button>
+      <button id="troubleCopy" class="ghost" type="button">העתקה</button></div>
+  </div>
   <p id="ver" class="ver"></p>
+  <p class="ver"><a href="#" id="troubleLink">דיווח על בעיה</a></p>
   <p id="who" class="ver" hidden><span id="whoMail"></span> · <a href="#" id="logout">יציאה</a></p>
   <details id="debug" class="debug" hidden>
     <summary>מידע טכני (מצב בדיקה)</summary>
@@ -391,7 +401,7 @@ function showSignIn(clientId) {
     google.accounts.id.renderButton($("gbtnTop"), look);
     google.accounts.id.renderButton($("gbtnStep"), look);
   };
-  script.onerror = () => { $("gateMsg").className = "status err"; $("gateMsg").textContent = "לא הצלחנו לטעון את הכניסה של Google"; };
+  script.onerror = () => { $("gateMsg").className = "status err"; $("gateMsg").textContent = "לא הצלחנו לטעון את הכניסה של Google"; showTrouble("Google script failed"); };
   document.head.appendChild(script);
 }
 async function signedIn(resp) {
@@ -401,7 +411,7 @@ async function signedIn(resp) {
   $("gateMsg").textContent = "מתחברים…";
   const res = await fetch("/api/auth/google", { method: "POST", body: form });
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) { $("gateMsg").className = "status err"; $("gateMsg").textContent = body.detail || "הכניסה נכשלה"; return; }
+  if (!res.ok) { $("gateMsg").className = "status err"; $("gateMsg").textContent = body.detail || "הכניסה נכשלה"; showTrouble(`כניסה: ${res.status}`); return; }
   $("gateMsg").textContent = "";
   applyConfig(await (await fetch("/api/config")).json());
 }
@@ -533,6 +543,7 @@ $("go").onclick = async () => {
   if ($("music").files[0]) form.append("music", $("music").files[0]);
   items.forEach((it) => form.append("photos", it.file));
   try {
+    note(`upload ${items.length} photos`);
     const res = await fetch("/api/jobs", { method: "POST", body: form });
     const body = await res.json();
     if (!res.ok) throw new Error(body.detail || "ההעלאה נכשלה");
@@ -549,7 +560,7 @@ $("go").onclick = async () => {
   } catch (err) { fail2(err.message); }
   finally { $("go").disabled = false; }
 };
-function fail2(msg) { $("status2").className = "status err"; $("status2").textContent = msg; }
+function fail2(msg) { $("status2").className = "status err"; $("status2").textContent = msg; showTrouble(`שלב 2: ${msg}`); }
 
 function working(title, sub) {
   $("s3title").firstChild.textContent = title;
@@ -573,6 +584,7 @@ async function poll() {
     $("busy").hidden = true;
     $("status").className = "status err";
     $("status").textContent = err.message;
+    showTrouble(`בעבודה: ${err.message}`);
     if (board) $("editor").hidden = false;
   }
 }
@@ -702,7 +714,7 @@ function quotaLine() {
 function animInfo() {
   const price = CONFIG.price_per_second;
   if (allAnimated()) {
-    const secs = mode === "continuous" ? (CONFIG.continuous_seconds ?? 3) : (CONFIG.clip_seconds ?? 5);
+    const secs = mode === "continuous" ? (CONFIG.continuous_seconds ?? 3) : (CONFIG.moments_seconds ?? 5);
     const n = board.shots.length;
     $("animInfo").textContent = (mode === "continuous" ? `כל ${n} התמונות יונפשו, כל אחת אל הבאה.` : `כל ${n} התמונות יונפשו, כל אחת לעצמה.`)
       + (price ? ` עלות משוערת: $${(n * secs * price).toFixed(2)}.` : "") + " כמה דקות.";
@@ -740,7 +752,7 @@ async function rerender(withClips) {
     working(withClips ? "מנפישים ומרכיבים" : "מעדכנים את התצוגה המקדימה",
             withClips ? "שולחים את התמונות להנפשה ומרכיבים את הסרטון הסופי. כמה דקות." : "בלי הנפשה, בחינם. פחות מדקה.");
     poll();
-  } catch (err) { $("status").className = "status err"; $("status").textContent = err.message; }
+  } catch (err) { $("status").className = "status err"; $("status").textContent = err.message; showTrouble(`רינדור: ${err.message}`); }
 }
 $("refresh").onclick = () => rerender(false);
 $("animateBtn").onclick = () => rerender(true);
@@ -874,6 +886,54 @@ async function loadSettings(list) {
   $("debug").hidden = false;
 }
 
+// ---------- problem report: plain text a guest can send us, no photos ----------
+const LOG = [];
+const note = (msg) => { LOG.push(`${new Date().toLocaleTimeString("he-IL")} ${msg}`); if (LOG.length > 30) LOG.shift(); };
+window.addEventListener("error", (e) => note(`JS: ${e.message} @${(e.filename || "").split("/").pop()}:${e.lineno}`));
+window.addEventListener("unhandledrejection", (e) => note(`Promise: ${e.reason?.message ?? e.reason}`));
+const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+
+function troubleText() {
+  const step = [1, 2, 3].find((n) => !$("step" + n).hidden) ?? "?";
+  const kinds = {};
+  items.forEach((it) => {
+    const ext = (it.file.name.split(".").pop() || "?").toLowerCase();
+    const key = `${it.file.type || "?"} .${ext}`;
+    kinds[key] = (kinds[key] ?? 0) + 1;
+  });
+  const mb = items.reduce((a, it) => a + it.file.size, 0) / 1048576;
+  return [
+    `מתמונות לסרט v${CONFIG.version ?? "?"} · ${new Date().toLocaleString("he-IL")}`,
+    `מכשיר: ${navigator.userAgent}`,
+    `מסך: ${screen.width}×${screen.height} · ${isIOS() ? "iOS" : "לא iOS"} · שיתוף קבצים: ${navigator.canShare ? "יש" : "אין"}`,
+    `מחובר: ${CONFIG.auth?.email ? "כן" : (CONFIG.auth?.enabled ? "לא" : "אין כניסה")} · שלב: ${step} · סגנון: ${mode} · עבודה: ${jobId ?? "—"}`,
+    `תמונות: ${items.length} · ${mb.toFixed(1)}MB · ${Object.entries(kinds).map(([k, n]) => `${k} ×${n}`).join(", ") || "—"}`,
+    `הודעה על המסך: ${[$("status").textContent, $("status2").textContent, $("gateMsg").textContent].filter(Boolean).join(" | ") || "—"}`,
+    "יומן:", ...(LOG.length ? LOG : ["—"]),
+  ].join("\n");
+}
+function showTrouble(reason) {
+  if (reason) note(reason);
+  const tip = $("troubleTip");
+  tip.hidden = !isIOS();
+  tip.textContent = "באייפון: אם ההעלאה נכשלה, נסו שוב בוויפי ועם פחות תמונות. אם תמונה לא מופיעה, בחרו אותה מ'תמונות' ולא מ'קבצים'.";
+  $("trouble").hidden = false;
+}
+$("troubleLink").onclick = (e) => { e.preventDefault(); showTrouble(); $("trouble").scrollIntoView({ behavior: "smooth" }); };
+$("troubleCopy").onclick = async () => {
+  try { await navigator.clipboard.writeText(troubleText()); $("troubleCopy").textContent = "הועתק ✓"; }
+  catch { $("troubleCopy").textContent = "לא הצליח"; }
+  setTimeout(() => { $("troubleCopy").textContent = "העתקה"; }, 2500);
+};
+$("troubleShare").onclick = async () => {
+  const text = troubleText();
+  if (navigator.share) {
+    try { await navigator.share({ title: "בעיה במתמונות לסרט", text }); return; }
+    catch (err) { if (err.name === "AbortError") return; }
+  }
+  location.href = `https://wa.me/?text=${encodeURIComponent(text)}`;
+};
+
 // ---------- share ----------
 // On phones, hand the video file itself to the share sheet (WhatsApp, mail, Telegram…).
 // Where the browser can't share files, offer a link instead.
@@ -901,6 +961,7 @@ $("share").onclick = async () => {
       return;
     } catch (err) {
       if (err.name === "AbortError") return;  // the customer closed the share sheet
+      note(`share: ${err.name} ${err.message}`);
     }
   }
   if (!videoFile) {  // not in the page: check that the server still has it before offering a link

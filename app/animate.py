@@ -119,6 +119,22 @@ def resolution() -> str:
     return value if value in ("480P", "768P", "1080P") else "768P"
 
 
+def moments_seconds() -> float:
+    """Clip length in moments mode (MOMENTS_CLIP_SECONDS, 4 to 8, default 5). Kling takes only 5 or 10 s."""
+    if "kling-video" in model():
+        return float(CLIP_SECONDS)
+    try:
+        return min(max(float(os.environ.get("MOMENTS_CLIP_SECONDS", "5")), 4.0), 8.0)
+    except ValueError:
+        return float(CLIP_SECONDS)
+
+
+def moments_beats() -> int:
+    """MOMENTS_BEATS: 1 = one big action per photo (default); 2 = an action, then a reaction, in sequence.
+    An experiment: the first family runs found single-action clips a little thin."""
+    return 2 if os.environ.get("MOMENTS_BEATS", "1").strip() == "2" else 1
+
+
 def moments_max() -> int:
     """Trial cap on photos in moments mode (every photo becomes a 5 s clip). MOMENTS_MAX_PHOTOS, default 10."""
     try:
@@ -215,7 +231,7 @@ def _one(still: Path, prompt: str, out: Path, model_id: str, end_still: Path | N
 
 
 def animate(board: Storyboard, stills: dict[int, Path], work: Path,
-            continuous: bool = False) -> tuple[dict[int, Path], list[dict]]:
+            continuous: bool = False, seconds: float | None = None) -> tuple[dict[int, Path], list[dict]]:
     """Animate the marked shots in parallel. stills: shot position -> prepared 9:16 still.
     continuous: each clip ends on the next shot's photo (first-last frame), so clips join seamlessly.
     Returns (shot position -> clip path for the ones that worked, a report per clip)."""
@@ -223,7 +239,7 @@ def animate(board: Storyboard, stills: dict[int, Path], work: Path,
     wanted = [(i, shot) for i, shot in enumerate(board.shots) if shot.animate and i in stills]
     if not wanted:
         return {}, []
-    seconds = continuous_seconds() if continuous else CLIP_SECONDS
+    seconds = seconds or (continuous_seconds() if continuous else CLIP_SECONDS)
     with ThreadPoolExecutor(max_workers=min(len(wanted), 8)) as pool:
         futures = {i: pool.submit(_one, stills[i], shot.prompt, work / f"clip_{i:03d}.mp4", model_id,
                                   stills.get(i + 1) if continuous else None, seconds)

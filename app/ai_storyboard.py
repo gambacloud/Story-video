@@ -19,6 +19,7 @@ from pathlib import Path
 import httpx
 from PIL import Image, ImageOps
 
+from . import animate
 from .storyboard import MOODS, MOTIONS, TRANSITIONS, Storyboard, parse_storyboard
 
 API_URL = "https://api.anthropic.com/v1/messages"
@@ -171,15 +172,25 @@ Ignore the animation limit: every shot gets "animate": true and a "prompt".
 """
 
 
-MOMENTS_NOTE = """MODE: moments. Every photo becomes its own short living clip (about 4 seconds), and ordinary soft
-transitions join them, so each moment breathes on its own. Ignore the animation limit: every shot gets "animate": true
-and a "prompt" about THIS photo only (nothing about the next photo).
-- One big, explicit action per clip, with strong verbs: not "smiles" but "bursts out laughing and turns to the camera";
-  not "sits" but "stands up and walks toward the camera". Add a defined camera move (push in, orbit, crane up, pull back)
-  and life around the people (wind in hair and clothes, water, leaves, people in the background).
-- Never use the words gentle, slow, slight, subtle or calm: they make the model hold still.
-- "seconds": 3.5 to 4.5. "transition": fade, a soft pause between moments.
-"""
+def moments_note(beats: int = 1, clip_seconds: float = 5.0) -> str:
+    """The moments-mode instructions. beats=2 asks for an action and then a reaction, one after the other."""
+    shown = max(3.5, clip_seconds - 0.5)
+    action = ("- Two beats in sequence, never at the same time: an action, then a reaction to it, for example "
+              "\"bursts out laughing, then turns to the friend beside him and leans in\". The first beat fills the first "
+              "half of the clip, the second beat the second half (that example shows the pattern only: write each "
+              "photo's own beats from what is in it). Models handle one thing after another far better than two "
+              "things at once.\n"
+              if beats == 2 else
+              "- One big, explicit action per clip, with strong verbs: not \"smiles\" but \"bursts out laughing and turns "
+              "to the camera\"; not \"sits\" but \"stands up and walks toward the camera\".\n")
+    return ("MODE: moments. Every photo becomes its own short living clip, and ordinary soft transitions join them, so "
+            "each moment breathes on its own. Ignore the animation limit: every shot gets \"animate\": true and a "
+            "\"prompt\" about THIS photo only (nothing about the next photo).\n"
+            + action +
+            "- Add a defined camera move (push in, orbit, crane up, pull back) and life around the people (wind in hair "
+            "and clothes, water, leaves, people in the background).\n"
+            "- Never use the words gentle, slow, slight, subtle or calm: they make the model hold still.\n"
+            f"- \"seconds\": 3.5 to {shown:.1f}. \"transition\": fade, a soft pause between moments.\n")
 
 
 def _all_animated(board: Storyboard, continuous: bool = True) -> None:
@@ -195,13 +206,14 @@ def _all_animated(board: Storyboard, continuous: bool = True) -> None:
                 shot.prompt = "the scene moves and flows into the next moment, the camera pushes forward"
 
 
-def _cap_animation(board: Storyboard, limit: int) -> None:
-    """At most `limit` animated shots (cost is per clip), and enough screen time for a clip."""
+def _cap_animation(board: Storyboard, limit: int, longest: float = 4.5) -> None:
+    """At most `limit` animated shots (cost is per clip), and enough screen time for a clip.
+    longest: the most a shot may show of its clip (clip length minus its fade; 4.5 s for a 5 s clip)."""
     kept = 0
     for shot in board.shots:
         if shot.animate and kept < limit:
             kept += 1
-            shot.seconds = min(max(shot.seconds, 3.5), 4.5)  # a 5 s clip covers the shot and its fade
+            shot.seconds = min(max(shot.seconds, 3.5), longest)
         else:
             shot.animate, shot.prompt = False, ""
 
@@ -236,7 +248,7 @@ def propose(photos: list[Path], meta: list[dict], fallback: Storyboard,
             + ("Style: polaroid album. Every photo is a card with a white writing margin: you may caption up to half "
                "of the photos, at most 25 characters, like words written by hand on the back of a photo.\n"
                if fallback.style == "polaroid" and not continuous else "")
-            + (CONTINUOUS_NOTE if continuous else MOMENTS_NOTE if moments else f"Photos you may animate: {animate_max}.\n")
+            + (CONTINUOUS_NOTE if continuous else moments_note(animate.moments_beats(), animate.moments_seconds()) if moments else f"Photos you may animate: {animate_max}.\n")
             + "Photos follow in the suggested order. Each is introduced by its number, date taken and size.")}]
         for shot in fallback.shots:
             info = meta[shot.photo]
@@ -288,7 +300,7 @@ def propose(photos: list[Path], meta: list[dict], fallback: Storyboard,
             _all_animated(board)
         elif moments:
             _all_animated(board, continuous=False)
-            _cap_animation(board, len(board.shots))  # every clip gets 3.5 to 4.5 s on screen
+            _cap_animation(board, len(board.shots), animate.moments_seconds() - 0.5)  # nearly the whole clip
         else:
             _cap_animation(board, animate_max)
         report["why"] = {str(s.get("photo")): s.get("why", "") for s in raw.get("shots", []) if isinstance(s, dict)}

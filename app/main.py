@@ -22,7 +22,7 @@ JOBS_DIR = Path("/tmp/story-jobs")   # Heroku's disk is wiped on restart: fine f
 MAX_PHOTOS = 30
 MAX_PHOTO_MB = 15
 KEEP_HOURS = 24
-ALLOWED = {".jpg", ".jpeg", ".png", ".webp"}
+ALLOWED = {".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif"}  # HEIC through pillow-heif
 AUDIO = {".mp3", ".m4a", ".aac", ".wav", ".ogg"}
 MAX_AUDIO_MB = 15
 
@@ -72,7 +72,8 @@ def _render_job(job: dict, jid: str, photos: list[Path], board, music: Path | No
     make_clips = None
     if with_clips:
         def make_clips(stills, work):
-            clips, clip_reports = animate.animate(board, stills, work, continuous=continuous)
+            clips, clip_reports = animate.animate(board, stills, work, continuous=continuous,
+                                                  seconds=animate.moments_seconds() if job["mode"] == "moments" else None)
             if "debug" in job:
                 job["debug"]["animation"] = clip_reports
             return clips
@@ -244,7 +245,7 @@ def rerender(jid: str, request: Request, storyboard: str = Form(...), animate_no
             ai_storyboard._all_animated(board)
         elif job["mode"] == "moments":
             ai_storyboard._all_animated(board, continuous=False)
-            ai_storyboard._cap_animation(board, len(board.shots))
+            ai_storyboard._cap_animation(board, len(board.shots), animate.moments_seconds() - 0.5)
         else:
             ai_storyboard._cap_animation(board, animate.max_clips())
     threading.Thread(target=_run, args=(jid, board, None, with_clips), daemon=True).start()
@@ -323,6 +324,7 @@ def config(request: Request) -> dict:
         info["moments_max"] = animate.moments_max()
         info["animate_max"] = animate.max_clips()
         info["clip_seconds"] = animate.CLIP_SECONDS
+        info["moments_seconds"] = animate.moments_seconds()
         info["continuous_seconds"] = animate.continuous_seconds()
         info["price_per_second"] = animate._price(animate.model())
     return info

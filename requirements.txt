@@ -6,3 +6,4 @@ python-bidi
 imageio-ffmpeg
 httpx
 numpy
+pillow-heif

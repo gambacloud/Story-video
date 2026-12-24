@@ -20,6 +20,8 @@ CHOICES: dict[str, dict] = {
     "FAL_RESOLUTION": {"label": "רזולוציית קליפ (MiniMax)", "values": ["768P", "480P", "1080P"], "default": "768P"},
     "AI_ANIMATE_MAX": {"label": "תמונות מונפשות ב'תנועה'", "range": (0, 4), "default": "2"},
     "MOMENTS_MAX_PHOTOS": {"label": "מקסימום תמונות ב'רגעים'", "range": (1, 12), "default": "10"},
+    "MOMENTS_BEATS": {"label": "'רגעים': פעולות בקליף", "values": ["1", "2"], "default": "1"},
+    "MOMENTS_CLIP_SECONDS": {"label": "'רגעים': שניות לקליף", "range": (4, 8), "default": "5"},
     "CONTINUOUS_MAX_PHOTOS": {"label": "מקסימום תמונות ב'רצף'", "range": (2, 10), "default": "6"},
     "CONTINUOUS_CLIP_SECONDS": {"label": "שניות לקליף ב'רצף'", "range": (2, 6), "default": "3"},
 }
