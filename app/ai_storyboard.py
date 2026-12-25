@@ -241,7 +241,7 @@ def _hybrid_order(shots: list, given: list[int], keep_order: bool) -> list:
 def propose(photos: list[Path], meta: list[dict], fallback: Storyboard,
             description: str, title: str, keep_order: bool = False,
             animate_max: int = 0, continuous: bool = False,
-            moments: bool = False) -> tuple[Storyboard, dict]:
+            moments: bool = False, lang: str = "he") -> tuple[Storyboard, dict]:
     """Return (storyboard, report). On any failure the fallback comes back, with the error in the report."""
     model = os.environ.get("AI_MODEL", "").strip() or DEFAULT_MODEL
     report: dict = {"model": model}
@@ -251,6 +251,8 @@ def propose(photos: list[Path], meta: list[dict], fallback: Storyboard,
             f"Customer's description: {description.strip() or '(none)'}\n"
             f"Customer's title: {title.strip() or '(none, write one)'}\n"
             + ("The customer arranged the order by hand: keep it exactly.\n" if keep_order else "")
+            + ("LANGUAGE: English. Write the title, closing, captions and notes in plain, warm English instead of "
+               "Hebrew (the same lengths and rules). The customer reads English.\n" if lang == "en" else "")
             + f"Canvas: {fallback.orientation} ({'16:9, watched on a TV' if fallback.orientation == 'landscape' else '9:16, watched on a phone'}).\n"
             + ("Style: polaroid album. Every photo is a card with a white writing margin: you may caption up to half "
                "of the photos, at most 25 characters, like words written by hand on the back of a photo.\n"

@@ -110,7 +110,8 @@ def _run(jid: str, board, ai: dict | None = None, with_clips: bool = False) -> N
                 board, report = ai_storyboard.propose(photos, ai["meta"], board, ai["description"],
                                                       ai["title"], keep_order=ai["keep_order"],
                                                       animate_max=ai["animate_max"],
-                                                      continuous=ai["continuous"], moments=ai["moments"])
+                                                      continuous=ai["continuous"], moments=ai["moments"],
+                                                      lang=ai.get("lang", "he"))
                 if "debug" in job:
                     job["debug"]["ai"] = report
                 started = time.time()
@@ -150,6 +151,7 @@ async def create_job(photos: list[UploadFile] = File(...), title: str = Form("")
                      order: str = Form("taken"), description: str = Form(""),
                      consent: str = Form(""), mode: str = Form("motion"),
                      orientation: str = Form("portrait"), style: str = Form("plain"),
+                     lang: str = Form("he"),
                      music: UploadFile | None = File(None)) -> dict:
     _cleanup()
     if not 1 <= len(photos) <= MAX_PHOTOS:
@@ -207,7 +209,8 @@ async def create_job(photos: list[UploadFile] = File(...), title: str = Form("")
         ai = {"meta": meta, "description": description[:500], "title": title[:60],
               "keep_order": order == "manual", "animate_max": animate.max_clips() if can_animate else 0,
               "continuous": can_animate and mode == "continuous",
-              "moments": can_animate and mode == "moments"}
+              "moments": can_animate and mode == "moments",
+              "lang": "en" if lang == "en" else "he"}
     threading.Thread(target=_run, args=(jid, board, ai), daemon=True).start()
     return {"id": jid, "storyboard": board.to_json()}
 

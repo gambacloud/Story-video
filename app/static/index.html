@@ -22,6 +22,8 @@
   body { margin:0; background:var(--bg); color:var(--ink); font-family:Heebo, system-ui, "Segoe UI", Arial, sans-serif; font-size:16px; line-height:1.5; }
   .wrap { max-width:1100px; margin:0 auto; padding:20px 16px 64px; }
 
+  .lang { float:inline-end; margin-top:14px; border:1px solid var(--line); background:var(--card); color:var(--ink);
+    border-radius:99px; padding:6px 14px; font:inherit; font-size:14px; font-weight:700; cursor:pointer; min-height:36px; }
   header.hero { display:flex; flex-direction:column; gap:6px; padding:12px 0 18px; }
   .brand { font-family:"Frank Ruhl Libre", Heebo, serif; font-size:clamp(28px, 5vw, 42px); margin:0; line-height:1.1;
     display:flex; align-items:center; gap:.3em; }
@@ -164,6 +166,7 @@
 </head>
 <body>
 <div class="wrap">
+  <button id="langBtn" class="lang" type="button" aria-label="Language / שפה" translate="no">EN</button>
   <header class="hero">
     <h1 class="brand"><svg class="logo" viewBox="0 0 64 64" aria-hidden="true"><rect x="4" y="10" width="56" height="44" rx="10" fill="var(--accent)"/><g fill="var(--bg)"><rect x="10" y="15" width="6" height="5" rx="1"/><rect x="10" y="44" width="6" height="5" rx="1"/><rect x="48" y="15" width="6" height="5" rx="1"/><rect x="48" y="44" width="6" height="5" rx="1"/><path d="M27 23v18l15-9z"/></g></svg><span>מתמונות <em>לסרט</em></span></h1>
     <p class="lead">בוחרים תמונות, מקבלים סרטון קצר ומרגש.</p>
@@ -359,6 +362,188 @@
   </details>
 </div>
 <script>
+// ---------- language: Hebrew (the source text) or English ----------
+// One layer for the whole page: every Hebrew text on screen, static or set later by code or sent by the server,
+// is looked up in EN and replaced, by a MutationObserver. Code keeps writing Hebrew; nothing else changes.
+// Numbers are wildcards (#), so "Photo 3 of 5" needs one entry. Unknown text stays as it is (user content too).
+// Long messages are tried whole first, then split at ": ", ". ", ", " and " · " and the pieces tried.
+// The debug panel (admins, Hebrew) is left alone.
+const EN = {
+  "מתמונות לסרט": "Photos to Film", "מתמונות": "Photos to", "לסרט": "Film",
+  "בוחרים תמונות, מקבלים סרטון קצר ומרגש": "Pick photos, get a short, moving film",
+  "שלבים": "Steps", "תמונות": "Photos", "הסיפור": "The story", "סרטון": "Film",
+  "כדי ליצור סרטון נכנסים עם Google": "To make a film, sign in with Google",
+  "בינתיים אפשר כבר לבחור תמונות": "You can already pick photos meanwhile",
+  "בחירת תמונות": "Choose photos", "מהגלריה או מהמחשב": "From your gallery or computer",
+  "הכי יפה עם # עד # תמונות": "Best with # to # photos",
+  "את הסדר נקבע לפי מתי צולמו": "We put them in the order they were taken",
+  "לסרטון מונפש פחות": "Fewer for an animated film", "ראו את סוגי הסרטונים": "see the kinds of film",
+  "המשך": "Continue", "המשך עם # תמונות": "Continue with # photos",
+  "כותרת פתיחה": "Opening title", "אם תשאירו ריק, נציע כותרת": "Leave it empty and we'll suggest one",
+  "במשפט": "In a sentence", "מי, לאן ולמה": "who, where and why",
+  "למשל: חופשה משפחתית באילת, אנחנו והילדים, הפעם הראשונה של יואב בים":
+    "For example: a family holiday by the sea, the four of us, Noah's first time in the water",
+  "איפה יראו את הסרטון?": "Where will it be watched?",
+  "טלפון": "Phone", "מאונך": "Vertical", "מסך גדול": "Big screen", "מאוזן": "Horizontal",
+  "סגנון": "Kind of film", "תנועה": "Motion", "רגעים": "Moments", "רצף": "Flow",
+  "כמו מצגת": "Like a slideshow", "התמונות זזות ומתחלפות": "the photos move and change",
+  "חינם": "Free", "עד # תמונות": "up to # photos", "חינם, עד # תמונות": "Free, up to # photos",
+  "כל תמונה מתעוררת לחיים": "Every photo comes to life", "לטיולים ולאירועים": "For trips and events",
+  "כל תמונה מתמזגת לבאה": "Each photo melts into the next", "לגדילה ולשינוי לאורך שנים": "For growing up and change over the years",
+  "כרגע עד # תמונות": "For now up to # photos", "בחרתם #, כאן אפשר עד #": "You picked #, this one takes up to #",
+  "עיצוב": "Look", "נקי": "Clean", "התמונה על כל המסך": "The photo fills the screen",
+  "אלבום": "Album", "תמונות פולארויד על שולחן": "Polaroids on a table",
+  "אווירה ומוזיקה": "Mood and music", "אווירה": "Mood", "טבעי": "Natural", "נוסטלגי": "Nostalgic", "שמח": "Joyful",
+  "נוסטלגי, גוון חם": "Nostalgic, warm tone", "שמח, צבעים חיים": "Joyful, vivid colours",
+  "מוזיקה": "Music", "רק שיר שמותר לכם להשתמש בו": "Only a song you're allowed to use",
+  "עוד צעד אחד": "One more step", "נכנסים עם Google, והתמונות שבחרתם נשארות": "sign in with Google, and the photos you picked stay",
+  "חזרה": "Back", "לתסריט ולתצוגה מקדימה": "To the script and preview",
+  "כותבים תסריט": "Writing the script", "זה לוקח כחצי דקה עד דקה": "This takes half a minute to a minute",
+  "משפט סיום": "Closing line", "התמונות לפי הסדר": "The photos, in order",
+  "אפשר לשנות כיתוב, תנועה וסדר": "You can change captions, motion and order",
+  "התצוגה המקדימה מתעדכנת בחינם": "Updating the preview is free",
+  "עדכון התצוגה המקדימה": "Update the preview", "הנפשה עם AI": "AI animation",
+  "אני מאשר/ת לשלוח את התמונות המסומנות לשירות הנפשה חיצוני, fal.ai. אחרי הסרטון הסופי התמונות נמחקות מהשרת שלנו.":
+    "I agree to send the marked photos to an outside animation service, fal.ai. After the final film, the photos are deleted from our server.",
+  "הנפשה וסרטון סופי": "Animate and make the final film",
+  "איך זה עובד": "How it works", "בוחרים תמונות": "Pick photos", "רואים תצוגה מקדימה ועורכים": "See a preview and edit",
+  "מנפישים ומקבלים סרטון סופי": "Animate and get the final film", "שלושה סוגי סרטונים": "Three kinds of film",
+  "תצוגה מקדימה": "Preview", "סרטון סופי": "Final film", "שיתוף": "Share", "הורדה": "Download",
+  "שליחת קישור בוואטסאפ": "Send a link on WhatsApp", "שליחת קישור במייל": "Send a link by email",
+  "הקישור זמני": "The link is temporary", "הסרטון נמחק מהשרת בהפעלה מחדש, לרוב תוך יום": "the film is deleted when the server restarts, usually within a day",
+  "משהו לא עבד כמו שצריך?": "Something didn't work?",
+  "אפשר לשלוח לנו את הפרטים הטכניים בלחיצה": "You can send us the technical details in one tap",
+  "אין בהם תמונות, רק מה שקרה ובאיזה מכשיר": "No photos, only what happened and on which device",
+  "שליחה (וואטסאפ / מייל)": "Send (WhatsApp / email)", "העתקה": "Copy", "דיווח על בעיה": "Report a problem", "יציאה": "Sign out",
+  "באייפון": "On iPhone", "אם ההעלאה נכשלה, נסו שוב בוויפי ועם פחות תמונות": "if the upload failed, try again on Wi-Fi with fewer photos",
+  "אם תמונה לא מופיעה, בחרו אותה מ'תמונות' ולא מ'קבצים'": "if a photo doesn't appear, pick it from Photos, not Files",
+  "הועתק ✓": "Copied ✓", "לא הצליח": "Didn't work", "בעיה במתמונות לסרט": "Problem with Photos to Film", "הסרטון שלנו": "Our film",
+  "הסרטון כבר לא בשרת (השרת עלה מחדש)": "The film is no longer on the server (it restarted)",
+  "אפשר להוריד אותו אם הוא עוד פתוח כאן, או ליצור אותו שוב": "Download it if it's still open here, or make it again",
+  "זום פנימה": "Zoom in", "זום החוצה": "Zoom out", "תנועה שמאלה": "Move left", "תנועה ימינה": "Move right", "בלי תנועה": "Still",
+  "לא הצלחנו לטעון את הכניסה של Google": "Couldn't load Google sign-in", "מתחברים…": "Signing in…", "הכניסה נכשלה": "Sign-in failed",
+  "קטנה, עלולה להיראות מטושטשת": "small, may look blurry", "קטנה": "small", "עלולה להיראות מטושטשת": "may look blurry",
+  "כהה מאוד": "very dark", "נראית מטושטשת": "looks blurry", "תמונה #": "Photo #",
+  "הזזה קדימה": "Move earlier", "הסרה": "Remove", "הזזה אחורה": "Move later",
+  "נכנסו # תמונות, זה המקסימום": "# photos are in, that's the maximum", "אפשר להסיר תמונה ולהוסיף אחרת": "You can remove one and add another",
+  "רצף בשלב הניסיון": "Flow is in trial", "רגעים בשלב הניסיון": "Moments is in trial",
+  "אפשר להסיר תמונות בשלב #": "You can remove photos in step #",
+  "מעלה תמונות…": "Uploading photos…", "ההעלאה נכשלה": "Upload failed",
+  "Claude מסתכל על התמונות ומציע סדר, כותרת וסיום": "Claude is looking at the photos and suggesting an order, a title and an ending",
+  "כחצי דקה עד דקה": "Half a minute to a minute", "מכינים תצוגה מקדימה": "Making a preview", "שגיאה": "Error",
+  "הסרטון מוכן": "Your film is ready", "התסריט והתצוגה המקדימה": "Script and preview",
+  "זה הסרטון הסופי, עם ההנפשה": "This is the final film, with animation", "התמונות נמחקו מהשרת": "The photos were deleted from the server",
+  "תצוגה מקדימה בלי הנפשה, בחינם": "A free preview, without animation", "אפשר לערוך ולעדכן כמה שרוצים": "Edit and update as much as you like",
+  "לחיצה על תמונה פותחת אותה לעריכה": "Tap a photo to edit it", "אפשר להנפיש עד #": "You can animate up to #",
+  "כותרת": "Title", "סיום": "Ending", "כיתוב": "Caption", "לא חובה": "Optional", "תיאור ההנפשה": "Animation description",
+  "↑ מוקדם יותר": "↑ Earlier", "↓ מאוחר יותר": "↓ Later", "כותרת הפתיחה": "Opening title", "משפט הסיום": "Closing line",
+  "ללא כיתוב": "No caption", "להנפיש עם AI": "Animate with AI", "אפשר להנפיש עד # תמונות": "You can animate up to # photos",
+  "נשארו לך היום # מתוך # סרטונים מונפשים": "You have # of # animated films left today",
+  "ניצלת היום את הסרטונים המונפשים": "You've used today's animated films", "מחר אפשר שוב": "More tomorrow",
+  "כל # התמונות יונפשו, כל אחת אל הבאה": "All # photos will be animated, each into the next",
+  "כל # התמונות יונפשו, כל אחת לעצמה": "All # photos will be animated, each on its own",
+  "עלות משוערת": "Estimated cost", "כמה דקות": "A few minutes", "# תמונות מסומנות להנפשה": "# photos marked for animation",
+  "סמנו בתסריט תמונה אחת או יותר להנפשה": "Mark one or more photos in the script to animate",
+  "צריך לסמן את האישור לשליחת התמונות להנפשה": "Please tick the consent to send the photos for animation",
+  "מנפישים ומרכיבים": "Animating and assembling", "מעדכנים את התצוגה המקדימה": "Updating the preview",
+  "שולחים את התמונות להנפשה ומרכיבים את הסרטון הסופי": "Sending the photos for animation and assembling the final film",
+  "בלי הנפשה, בחינם": "No animation, free", "פחות מדקה": "Under a minute",
+  "ממתין בתור": "Waiting in line", "כותבים תסריט לסרטון": "Writing the script", "מכין תמונה # מתוך #": "Preparing photo # of #",
+  "מנפיש תמונה # מתוך #": "Animating photo # of #", "מחבר קטע # מתוך #": "Joining piece # of #",
+  "מנפישים # תמונות": "Animating # photos", "מנפישים # קטעים ברצף": "Animating # pieces in a row", "זה לוקח כמה דקות": "this takes a few minutes",
+  "מרכיב את הסרטון": "Assembling the film", "מוכן": "Ready", "משהו נכשל בהרכבת הסרטון": "Something failed while assembling the film",
+  "צריך להתחבר": "Please sign in", "החשבון הזה עוד לא ברשימת המוזמנים": "This account isn't on the invite list yet",
+  "הכניסה עם Google לא אושרה": "Google sign-in wasn't approved", "לא הצלחנו לבדוק מול Google": "Couldn't check with Google",
+  "נסו שוב": "try again", "צריך חשבון Google עם מייל מאומת": "You need a Google account with a verified email",
+  "פג תוקף הכניסה": "The sign-in expired", "אפשר להעלות בין # ל-# תמונות": "You can upload # to # photos",
+  "סוג קובץ לא נתמך": "File type not supported", "סוג קובץ מוזיקה לא נתמך": "Music file type not supported",
+  "קובץ המוזיקה גדול מ-#MB": "The music file is over #MB", "הסרטון עוד בעבודה": "The film is still being made",
+  "הסרטון עוד לא מוכן": "The film isn't ready yet", "התמונות כבר נמחקו מהשרת": "The photos were already deleted from the server",
+  "צריך להעלות שוב": "please upload again", "לא נמצא": "Not found", "אולי השרת אותחל מחדש": "The server may have restarted",
+  "התסריט לא תקין": "The script isn't valid", "ה-storyboard לא תקין": "The storyboard isn't valid",
+  "הנפשה לא זמינה כרגע": "Animation isn't available right now",
+  "בשלב הניסיון אפשר # סרטונים מונפשים ביום": "In the trial you can make # animated films a day",
+  "התצוגה המקדימה נשארת בחינם, ומחר אפשר שוב": "The preview stays free, and tomorrow you can again",
+};
+const HEB = /[\u0590-\u05FF]/;
+// Keys are compared with numbers as #, spaces collapsed and end punctuation dropped (it is kept from the screen text).
+const norm = (x) => x.replace(/\d+(?:\.\d+)?/g, "#").replace(/\s+/g, " ").trim().replace(/[.!?]+$/, "");
+const KEYS = new Map(Object.entries(EN).map(([k, v]) => [norm(k), v.replace(/[.!?]+$/, "")]));
+function lookup(text) {
+  const nums = text.match(/\d+(?:\.\d+)?/g) || [];
+  const hit = KEYS.get(norm(text));
+  if (hit === undefined) return null;
+  let i = 0;
+  return hit.replace(/#/g, () => nums[i++] ?? "#");
+}
+const LEVELS = [": ", ". ", " · ", ", "];
+function tr(text, level = 0) {
+  if (!HEB.test(text)) return text;
+  const m = text.match(/^([\s·]*)(.*?)([\s.!?]*)$/s);  // keep edges: leading "· ", trailing ". "
+  const whole = lookup(m[2]);
+  if (whole !== null) return m[1] + whole + m[3];
+  for (let l = level; l < LEVELS.length; l++) {
+    if (!m[2].includes(LEVELS[l])) continue;
+    return m[1] + m[2].split(LEVELS[l]).map((part) => tr(part, l + 1)).join(LEVELS[l]) + m[3];
+  }
+  return text;
+}
+let LANG = (() => {
+  try { const saved = localStorage.getItem("lang"); if (saved) return saved; } catch {}
+  return (navigator.language || "he").toLowerCase().startsWith("he") ? "he" : "en";
+})();
+const t = (s) => (LANG === "en" ? tr(s) : s);
+const ORIGINAL = new WeakMap();   // node -> its Hebrew, so switching back restores it
+const SHOWN = new WeakMap();      // node -> what we wrote, to tell our own changes from the app's
+const ATTRS = ["placeholder", "aria-label", "title"];
+const skip = (node) => !!(node.parentElement || node).closest?.("#debug, script, style, textarea, [translate=no]");
+function translateText(node) {
+  if (skip(node)) return;
+  if (SHOWN.get(node) === node.data) return;          // our own write
+  if (!HEB.test(node.data) && !ORIGINAL.has(node)) return;
+  ORIGINAL.set(node, node.data);
+  const out = LANG === "en" ? tr(node.data) : node.data;
+  SHOWN.set(node, out);
+  if (out !== node.data) node.data = out;
+}
+function translateAttrs(el) {
+  if (el.closest("#debug")) return;
+  for (const a of ATTRS) {
+    const v = el.getAttribute(a);
+    if (v === null) continue;
+    const key = `__orig_${a}`;
+    if (el[`__shown_${a}`] !== v) el[key] = v;         // the app set a new value
+    const out = LANG === "en" ? tr(el[key]) : el[key];
+    el[`__shown_${a}`] = out;
+    if (out !== v) el.setAttribute(a, out);
+  }
+}
+function translateTree(root) {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) translateText(n);
+  (root.querySelectorAll ? [root, ...root.querySelectorAll("[placeholder],[aria-label],[title]")] : [])
+    .forEach((el) => el.getAttribute && translateAttrs(el));
+}
+function applyLang() {
+  // restore the Hebrew first, then translate again in the chosen language
+  const walker = document.createTreeWalker(document.documentElement, NodeFilter.SHOW_TEXT);
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    if (ORIGINAL.has(n) && SHOWN.get(n) === n.data) { n.data = ORIGINAL.get(n); SHOWN.delete(n); }
+  }
+  document.documentElement.lang = LANG;
+  document.documentElement.dir = LANG === "en" ? "ltr" : "rtl";
+  translateTree(document.documentElement);
+  const btn = document.getElementById("langBtn");
+  if (btn) btn.textContent = LANG === "en" ? "עב" : "EN";
+}
+new MutationObserver((records) => {
+  for (const r of records) {
+    if (r.type === "characterData") translateText(r.target);
+    else if (r.type === "attributes") translateAttrs(r.target);
+    else r.addedNodes.forEach((n) => (n.nodeType === 3 ? translateText(n) : n.nodeType === 1 && translateTree(n)));
+  }
+}).observe(document.documentElement, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ATTRS });
+
 const MAX = 30;
 const $ = (id) => document.getElementById(id);
 const L = (v) => (v === null || v === undefined) ? "—" : `\u2066${v}\u2069`;  // keep numbers/dates left-to-right
@@ -399,6 +584,12 @@ function applyConfig(c) {
       + ` · animate: ${c.animate ? c.animate_model + " ×" + c.animate_max : "off"}`
     : `v${c.version}`;
 }
+applyLang();
+$("langBtn").onclick = () => {
+  LANG = LANG === "en" ? "he" : "en";
+  try { localStorage.setItem("lang", LANG); } catch {}
+  applyLang();
+};
 fetch("/api/config").then((r) => r.json()).then(applyConfig).catch(() => {});
 
 $("demo").addEventListener("loadeddata", () => { demoReady = true; $("demo").hidden = items.length > 0; });
@@ -415,7 +606,7 @@ function showSignIn(clientId) {
   script.async = true;
   script.onload = () => {
     google.accounts.id.initialize({ client_id: clientId, callback: signedIn, ux_mode: "popup" });
-    const look = { theme: "outline", size: "large", text: "continue_with", locale: "he", shape: "pill" };
+    const look = { theme: "outline", size: "large", text: "continue_with", locale: LANG, shape: "pill" };
     google.accounts.id.renderButton($("gbtnTop"), look);
     google.accounts.id.renderButton($("gbtnStep"), look);
   };
@@ -567,6 +758,7 @@ $("go").onclick = async () => {
   form.append("order", manualOrder ? "manual" : "taken");
   form.append("description", $("description").value);
   form.append("mode", mode);
+  form.append("lang", LANG);
   form.append("style", mode === "continuous" ? "plain" : (document.querySelector('input[name="style"]:checked')?.value ?? "plain"));
   form.append("orientation", document.querySelector('input[name="orientation"]:checked')?.value ?? "portrait");
   if ($("music").files[0]) form.append("music", $("music").files[0]);
@@ -712,7 +904,7 @@ function drawEditor() {
       prompt.hidden = !canAnimate || !shot.animate;
       chk.onchange = () => {
         const count = board.shots.filter((s) => s.animate).length;
-        if (chk.checked && count >= animLimit()) { chk.checked = false; return alert(`אפשר להנפיש עד ${animLimit()} תמונות`); }
+        if (chk.checked && count >= animLimit()) { chk.checked = false; return alert(t(`אפשר להנפיש עד ${animLimit()} תמונות`)); }
         shot.animate = chk.checked;
         prompt.hidden = !chk.checked;
         if (chk.checked && !prompt.value) prompt.focus();
@@ -957,7 +1149,7 @@ $("troubleCopy").onclick = async () => {
 $("troubleShare").onclick = async () => {
   const text = troubleText();
   if (navigator.share) {
-    try { await navigator.share({ title: "בעיה במתמונות לסרט", text }); return; }
+    try { await navigator.share({ title: t("בעיה במתמונות לסרט"), text }); return; }
     catch (err) { if (err.name === "AbortError") return; }
   }
   location.href = `https://wa.me/?text=${encodeURIComponent(text)}`;
@@ -983,7 +1175,7 @@ async function keepVideo(id, renders) {
 
 $("share").onclick = async () => {
   const url = new URL(`/api/jobs/${jobId}/video?download=true`, location.href).href;
-  const text = (board?.title || $("title").value.trim()) || "הסרטון שלנו";
+  const text = (board?.title || $("title").value.trim()) || t("הסרטון שלנו");
   if (videoFile && navigator.canShare && navigator.canShare({ files: [videoFile] })) {
     try {
       await navigator.share({ files: [videoFile], title: text });
