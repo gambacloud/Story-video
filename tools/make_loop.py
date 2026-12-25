@@ -4,7 +4,7 @@
 
 Finds where the track fades (models often add an ending even when told not to), then the loop [S, E) whose
 1.5 s after E sounds most like the 1.5 s after S (S may skip an intro, up to 6 s), at least --min seconds long.
-Writes app/assets/music/NAME.flac (FLAC: gapless) and /tmp/NAME-loop-preview.mp3, 50 s with the seams, to listen
+Writes app/assets/music/NAME.flac (FLAC: gapless), NAME.preview.mp3 (10 s, for the page's play button) and /tmp/NAME-loop-preview.mp3, 50 s with the seams, to listen
 to before committing. Add NAME to app/assets/music/library.json with its Hebrew and English names.
 """
 from __future__ import annotations
@@ -73,6 +73,10 @@ def main() -> None:
     preview = Path("/tmp") / f"{args.name}-loop-preview.mp3"
     subprocess.run([ffmpeg_exe(), "-v", "error", "-y", "-i", str(looped(dst, 50, work)), "-af",
                     "atrim=0:50,afade=t=in:d=0.4,afade=t=out:st=48.5:d=1.5", "-b:a", "192k", str(preview)], check=True)
+    sample = LIBRARY / f"{args.name}.preview.mp3"  # what the page's play button plays
+    subprocess.run([ffmpeg_exe(), "-v", "error", "-y", "-i", str(dst), "-af",
+                    "atrim=0:10,afade=t=in:d=0.2,afade=t=out:st=8.5:d=1.5", "-ac", "2", "-b:a", "96k", str(sample)],
+                   check=True)
     length = end - start
     seams = [round((length - 0.25) * k, 1) for k in (1, 2, 3) if (length - 0.25) * k < 50]
     grade = "good" if score > 0.8 else "fair: listen to the seams" if score > 0.7 else "weak: consider another take"

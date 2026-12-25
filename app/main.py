@@ -388,9 +388,13 @@ def music_library() -> list[dict]:
 @app.get("/music/{track_id}")
 def music_file(track_id: str) -> FileResponse:
     """A library track, for the page's play button."""
+    """A 10 s MP3 sample, about 120 KB, not the whole FLAC loop (3 to 5 MB) the films use."""
     file = music_lib.path(track_id)
     if not file:
         raise HTTPException(404, "לא נמצא")
+    sample = file.with_name(f"{track_id}.preview.mp3")
+    if sample.exists():
+        return FileResponse(sample, media_type="audio/mpeg")
     return FileResponse(file, media_type="audio/flac")
 
 
