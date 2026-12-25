@@ -13,7 +13,7 @@ from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 
 from . import ai_storyboard, animate, photo_meta
-from . import auth, quota, settings, styles
+from . import auth, music as music_lib, quota, settings, styles
 from .render import render, render_continuous
 from .version import NOTE, VERSION
 from .storyboard import MOODS, default_storyboard, parse_storyboard
@@ -35,7 +35,7 @@ DEBUG = os.environ.get("SHOW_DEBUG", "").strip().lower() in ("1", "true", "yes",
 
 # Paths open without signing in: the page itself, its settings, sign-in, health, the sample video, and a finished
 # video by its id (the id is a random uuid; a video shared as a link must play for people without an account).
-OPEN = ("/", "/api/config", "/api/auth/google", "/api/auth/logout", "/health", "/demo.mp4")
+OPEN = ("/", "/api/config", "/api/auth/google", "/api/auth/logout", "/health", "/demo.mp4", "/api/music")
 
 
 @app.middleware("http")
@@ -43,7 +43,8 @@ async def gate(request: Request, call_next):
     """With sign-in on, every other path needs the signed cookie."""
     path = request.url.path
     request.state.email = auth.read_cookie(request.cookies.get(auth.COOKIE))
-    if auth.enabled() and path not in OPEN and not path.endswith("/video") and not request.state.email:
+    if (auth.enabled() and path not in OPEN and not path.endswith("/video") and not path.startswith("/music/")
+            and not request.state.email):
         return JSONResponse({"detail": "צריך להתחבר"}, status_code=401)
     return await call_next(request)
 
@@ -151,7 +152,7 @@ async def create_job(photos: list[UploadFile] = File(...), title: str = Form("")
                      order: str = Form("taken"), description: str = Form(""),
                      consent: str = Form(""), mode: str = Form("motion"),
                      orientation: str = Form("portrait"), style: str = Form("plain"),
-                     lang: str = Form("he"),
+                     lang: str = Form("he"), track_id: str = Form("", alias="track"),
                      music: UploadFile | None = File(None)) -> dict:
     _cleanup()
     if not 1 <= len(photos) <= MAX_PHOTOS:
@@ -195,7 +196,8 @@ async def create_job(photos: list[UploadFile] = File(...), title: str = Form("")
                                    orientation=orientation,
                                    style="plain" if mode == "continuous" else style)
     jobs[jid] = {"status": "queued", "message": "ממתין בתור", "created": time.time(),
-                 "storyboard": board.to_json(), "photos": saved, "music": track,
+                 "storyboard": board.to_json(), "photos": saved,
+                 "music": track or music_lib.path(track_id),  # an upload wins over a library track
                  "mode": mode}
     if DEBUG:  # read before the render deletes the uploads
         jobs[jid]["debug"] = {"mode": mode, "summary": photo_meta.summarize(meta), "photos": meta,
@@ -375,6 +377,21 @@ def set_settings(request: Request, name: str = Form(...), value: str = Form(""))
     except ValueError as err:
         raise HTTPException(400, str(err))
     return settings.current()
+
+
+@app.get("/api/music")
+def music_library() -> list[dict]:
+    """The ready tracks the page offers (only those whose file is present)."""
+    return [{"id": t["id"], "he": t["he"], "en": t["en"]} for t in music_lib.tracks()]
+
+
+@app.get("/music/{track_id}")
+def music_file(track_id: str) -> FileResponse:
+    """A library track, for the page's play button."""
+    file = music_lib.path(track_id)
+    if not file:
+        raise HTTPException(404, "לא נמצא")
+    return FileResponse(file, media_type="audio/flac")
 
 
 @app.get("/demo.mp4")

@@ -254,6 +254,10 @@
                 <option value="joyful">שמח, צבעים חיים</option>
               </select>
             </div>
+            <div id="libBox" class="field" hidden style="grid-column:1/-1">
+              <span class="legend">מוזיקה מוכנה</span>
+              <div id="lib" class="choices row"></div>
+            </div>
             <div class="field">
               <label for="music">מוזיקה</label>
               <input id="music" type="file" accept="audio/*,.mp3,.m4a,.wav,.ogg">
@@ -395,7 +399,7 @@ const EN = {
   "אלבום": "Album", "תמונות פולארויד על שולחן": "Polaroids on a table",
   "אווירה ומוזיקה": "Mood and music", "אווירה": "Mood", "טבעי": "Natural", "נוסטלגי": "Nostalgic", "שמח": "Joyful",
   "נוסטלגי, גוון חם": "Nostalgic, warm tone", "שמח, צבעים חיים": "Joyful, vivid colours",
-  "מוזיקה": "Music", "רק שיר שמותר לכם להשתמש בו": "Only a song you're allowed to use",
+  "מוזיקה": "Music", "מוזיקה מוכנה": "Ready music", "בלי מוזיקה מוכנה": "No ready music", "השמעה": "Play", "רק שיר שמותר לכם להשתמש בו": "Only a song you're allowed to use",
   "עוד צעד אחד": "One more step", "נכנסים עם Google, והתמונות שבחרתם נשארות": "sign in with Google, and the photos you picked stay",
   "חזרה": "Back", "לתסריט ולתצוגה מקדימה": "To the script and preview",
   "כותבים תסריט": "Writing the script", "זה לוקח כחצי דקה עד דקה": "This takes half a minute to a minute",
@@ -584,6 +588,31 @@ function applyConfig(c) {
       + ` · animate: ${c.animate ? c.animate_model + " ×" + c.animate_max : "off"}`
     : `v${c.version}`;
 }
+// The music library: one radio per ready track, with a play button; "none" first. An upload wins over it.
+let preview = null;
+fetch("/api/music").then((r) => (r.ok ? r.json() : [])).then((list) => {
+  if (!list.length) return;
+  list.forEach((t) => KEYS.set(norm(t.he), t.en));  // names follow the language switch like any other text
+  const none = `<label class="choice"><input type="radio" name="track" value="" checked><span><b>בלי מוזיקה מוכנה</b></span></label>`;
+  $("lib").innerHTML = none + list.map((t) => `
+    <label class="choice"><input type="radio" name="track" value="${t.id}">
+      <span><b>${t.he}</b></span>
+      <button type="button" class="ghost play" data-id="${t.id}" aria-label="השמעה" style="margin-inline-start:auto;min-height:32px;padding:2px 12px">▶</button></label>`).join("");
+  $("lib").querySelectorAll(".play").forEach((b) => b.onclick = (e) => {
+    e.preventDefault();
+    const playing = preview && !preview.paused && preview.dataset.id === b.dataset.id;
+    preview?.pause();
+    $("lib").querySelectorAll(".play").forEach((x) => { x.textContent = "▶"; });
+    if (playing) return;
+    preview = new Audio(`/music/${b.dataset.id}`);
+    preview.dataset.id = b.dataset.id;
+    preview.play();
+    b.textContent = "■";
+    preview.onended = () => { b.textContent = "▶"; };
+  });
+  $("libBox").hidden = false;
+}).catch(() => {});
+
 applyLang();
 $("langBtn").onclick = () => {
   LANG = LANG === "en" ? "he" : "en";
@@ -759,6 +788,7 @@ $("go").onclick = async () => {
   form.append("description", $("description").value);
   form.append("mode", mode);
   form.append("lang", LANG);
+  form.append("track", document.querySelector('input[name="track"]:checked')?.value ?? "");
   form.append("style", mode === "continuous" ? "plain" : (document.querySelector('input[name="style"]:checked')?.value ?? "plain"));
   form.append("orientation", document.querySelector('input[name="orientation"]:checked')?.value ?? "portrait");
   if ($("music").files[0]) form.append("music", $("music").files[0]);

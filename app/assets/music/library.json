@@ -1,0 +1,6 @@
+[
+  {"id": "warm", "he": "חם ומשפחתי", "en": "Warm and familial", "file": "warm.flac"},
+  {"id": "happy", "he": "שמח וקופצני", "en": "Happy and bouncy", "file": "happy.flac"},
+  {"id": "cinematic", "he": "מרגש וקולנועי", "en": "Moving and cinematic", "file": "cinematic.flac"},
+  {"id": "lofi", "he": "רגוע ונוסטלגי", "en": "Calm and nostalgic", "file": "lofi.flac"}
+]

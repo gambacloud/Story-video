@@ -256,6 +256,8 @@ def finish(segments: list[Path], total: float, music: Path | None, out: Path, wo
            "-f", "concat", "-safe", "0", "-i", str(listing)]
     track = music if music and music.exists() else (DEFAULT_MUSIC if DEFAULT_MUSIC.exists() else None)
     if track:
+        from .music import looped
+        track = looped(track, total, work)  # repeated with soft seams when shorter than the film
         cmd += ["-stream_loop", "-1", "-i", str(track),
                 "-filter_complex",
                 f"[1:a]atrim=0:{total:.3f},asetpts=PTS-STARTPTS,afade=t=in:d=0.4,"
