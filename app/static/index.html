@@ -139,6 +139,11 @@
   .shot .anim { display:flex; gap:8px; align-items:center; font-size:15px; min-height:40px; }
   .shot .anim input { width:20px; height:20px; accent-color:var(--accent); }
   .shot textarea { direction:ltr; text-align:left; font-size:14px; }
+  .opts { display:flex; flex-direction:column; gap:6px; }
+  .opt { text-align:start; border:1px solid var(--line); background:var(--card); color:var(--ink); border-radius:10px;
+    padding:10px 12px; font:inherit; font-size:14.5px; cursor:pointer; min-height:44px; }
+  .opt[aria-checked="true"] { border-color:var(--accent); background:color-mix(in srgb, var(--accent) 8%, var(--card)); font-weight:700; }
+  .opt[aria-checked="true"]::before { content:"✓ "; color:var(--accent); }
   .shot .mv { display:flex; gap:8px; }
   .shot .mv button { flex:1; border:1px solid var(--line); background:var(--card); color:var(--ink); border-radius:10px; min-height:44px; font:inherit; cursor:pointer; }
   .shot .mv button:disabled { opacity:.4; }
@@ -441,7 +446,7 @@ const EN = {
   "לחיצה על תמונה פותחת אותה לעריכה": "Tap a photo to edit it", "אפשר להנפיש עד #": "You can animate up to #",
   "כותרת": "Title", "סיום": "Ending", "כיתוב": "Caption", "לא חובה": "Optional", "תיאור ההנפשה": "Animation description",
   "↑ מוקדם יותר": "↑ Earlier", "↓ מאוחר יותר": "↓ Later", "כותרת הפתיחה": "Opening title", "משפט הסיום": "Closing line",
-  "ללא כיתוב": "No caption", "להנפיש עם AI": "Animate with AI", "אפשר להנפיש עד # תמונות": "You can animate up to # photos",
+  "ללא כיתוב": "No caption", "התנועה תיבחר אוטומטית": "The motion will be chosen automatically", "איך התמונה תזוז": "How the photo will move", "להנפיש עם AI": "Animate with AI", "אפשר להנפיש עד # תמונות": "You can animate up to # photos",
   "נשארו לך היום # מתוך # סרטונים מונפשים": "You have # of # animated films left today",
   "ניצלת היום את הסרטונים המונפשים": "You've used today's animated films", "מחר אפשר שוב": "More tomorrow",
   "כל # התמונות יונפשו, כל אחת אל הבאה": "All # photos will be animated, each into the next",
@@ -567,6 +572,7 @@ let demoReady = false;  // a sample video at /demo.mp4, shown until the customer
 const needsSignIn = () => !!(CONFIG.auth?.enabled && !CONFIG.auth.email);
 function applyConfig(c) {
   CONFIG = c;
+  if (c.menu) [...Object.values(c.menu.actions), ...Object.values(c.menu.cameras)].forEach(([he, en]) => KEYS.set(norm(he), en));
   if (needsSignIn()) showSignIn(c.auth.client_id);
   $("signinTop").hidden = !needsSignIn();
   $("signinStep").hidden = !needsSignIn();
@@ -889,6 +895,7 @@ function drawEditor() {
           <div class="field cap"><label>כיתוב</label><input type="text" maxlength="40" placeholder="לא חובה"></div>
           <div class="field mot"><label>תנועה</label><select>${Object.entries(MOTIONS).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select></div>
           <label class="anim"><input type="checkbox"> <span>להנפיש עם AI</span></label>
+          <div class="opts" role="radiogroup" aria-label="איך התמונה תזוז"></div>
           <textarea rows="3" maxlength="300" placeholder="Describe the motion in English" aria-label="תיאור ההנפשה"></textarea>
           <div class="mv"><button type="button">↑ מוקדם יותר</button><button type="button">↓ מאוחר יותר</button></div>
         </div>
@@ -922,22 +929,39 @@ function drawEditor() {
     li.querySelector(".mot").hidden = allAnimated();
     sel.value = shot.motion;
     sel.oninput = () => { shot.motion = sel.value; };
+    // How the photo comes to life: two choices from the menu (Claude's pick first), never free text.
+    // Continuous mode's photo-to-photo prompts stay text, for admins only.
+    const opts = li.querySelector(".opts");
+    const drawOpts = () => {
+      const list = shot.options ?? [];
+      opts.replaceChildren(...(list.length ? list.map((o, k) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "opt";
+        b.setAttribute("role", "radio");
+        b.setAttribute("aria-checked", String((shot.choice ?? 0) === k));
+        b.textContent = optLabel(o);
+        b.onclick = () => { shot.choice = k; drawOpts(); };
+        return b;
+      }) : [Object.assign(document.createElement("p"), { className: "hint", textContent: "התנועה תיבחר אוטומטית" })]));
+    };
+    drawOpts();
     prompt.value = shot.prompt ?? "";
     prompt.oninput = () => { shot.prompt = prompt.value; };
+    const continuous = mode === "continuous";
+    prompt.hidden = !(continuous && canAnimate && DEBUG);
+    opts.hidden = continuous || !canAnimate || (!allAnimated() && !shot.animate);
+    if (continuous) prompt.placeholder = last ? "What happens in this photo" : "How this photo turns into the next one";
     if (allAnimated()) {
       chk.parentElement.hidden = true;
-      prompt.hidden = !canAnimate;
-      prompt.placeholder = mode === "moments" || last ? "What happens in this photo" : "How this photo turns into the next one";
     } else {
       chk.parentElement.hidden = !canAnimate;
       chk.checked = !!shot.animate;
-      prompt.hidden = !canAnimate || !shot.animate;
       chk.onchange = () => {
         const count = board.shots.filter((s) => s.animate).length;
         if (chk.checked && count >= animLimit()) { chk.checked = false; return alert(t(`אפשר להנפיש עד ${animLimit()} תמונות`)); }
         shot.animate = chk.checked;
-        prompt.hidden = !chk.checked;
-        if (chk.checked && !prompt.value) prompt.focus();
+        opts.hidden = !chk.checked;
         summarize();
         animInfo();
       };
@@ -951,6 +975,12 @@ function drawEditor() {
   $("animBox").hidden = !canAnimate;
   animInfo();
 }
+function optLabel(o) {
+  const m = CONFIG.menu;
+  if (!m || !m.actions[o.action] || !m.cameras[o.camera]) return o.action;
+  return `${m.actions[o.action][0]}, ${m.cameras[o.camera][0]}`;
+}
+
 function swap(i, j) {
   [board.shots[i], board.shots[j]] = [board.shots[j], board.shots[i]];
   openShot = j;  // keep the moved photo open

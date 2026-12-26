@@ -19,7 +19,7 @@ from pathlib import Path
 import httpx
 from PIL import Image, ImageOps
 
-from . import animate
+from . import animate, motions
 from .storyboard import MOODS, MOTIONS, TRANSITIONS, Storyboard, parse_storyboard
 
 API_URL = "https://api.anthropic.com/v1/messages"
@@ -56,7 +56,8 @@ Return exactly one JSON object and nothing else:
 {{"title": str, "closing": str, "mood": one of {list(MOODS)},
   "shots": [{{"photo": int, "seconds": number, "motion": one of {list(MOTIONS)},
              "transition": one of {list(TRANSITIONS)}, "caption": str,
-             "animate": bool, "prompt": str, "note": str, "why": str}}]}}
+             "animate": bool, "tags": {{"people": int, "hands": bool, "body": bool, "things": [str]}},
+             "options": [{{"action": str, "camera": str, "env": str}}], "prompt": str, "note": str, "why": str}}]}}
 
 Rules:
 - Use every photo exactly once. "photo" is the photo's number as given.
@@ -77,24 +78,17 @@ Rules:
 - Animate: you will be told how many photos may be brought to life with an AI video model (it may be zero).
   Pick the ones where gentle motion adds the most feeling: one to three people, water, sky, wind, a face that can smile or turn.
   Avoid large groups, small faces, text or signs, and busy crowds: those distort.
-  Avoid the words gentle, slow, slight and subtle in prompts: they make the model hold still.
-  For each, "prompt" is one English sentence describing clear, natural motion that a viewer notices at once
-  (a person moves; water flows; leaves and hair move) plus a confident camera move.
-  VARIETY: no two clips in one video may share the same main action. Laughing is allowed in one clip at most.
-  Read each photo for its own action: what were they just doing, what is around them? Ideas that need no hands:
-  turning to look at each other, a kiss on the cheek, a wink, eyes closing in a wide smile, raising eyebrows and
-  grinning, looking up at the sky, glancing at the view and back, resting a head on a shoulder, a nod, leaning back,
-  hair blown across the face, a deep breath of sea air. And the world around: waves, sunset light, city lights coming
-  on, steam from a cup, flags, leaves, people walking behind. Camera moves vary too: push in, pull back, orbit, crane
-  up, drift sideways.
-  Never add people, objects or text, never change faces or clothes. Other shots: "animate": false, "prompt": "".
-  Hands are where video models fail: in selfies and close group shots one arm holds the camera and others hug, so a
-  "wave" or "raises a hand" makes the model grow an extra hand. There, move faces, hair and the camera instead and
-  end every such prompt with
-  "hands and arms stay where they are". Use hand gestures only when the hands are fully visible and free.
-  When no hands are visible in the photo (a face close-up, someone lying in the sand, cropped arms), never ask for
-  anything that needs hands (throwing, waving, touching): the model invents new ones. Move the face, hair, water,
-  sand or the camera instead.
+  For each animated shot, describe the photo in "tags" and choose from the MENU below; you never write the motion
+  yourself (except in continuous mode, whose note asks for a "prompt"). Leave "prompt" "" otherwise.
+  "tags": "people" = how many people are clearly visible; "hands" = true only if hands are fully visible and free
+  (not holding the phone, not hugging, not cut off); "body" = true if whole bodies are in frame; "things" = which of
+  {list(motions.THINGS)} are really in the photo.
+  "options": exactly two, best first, with DIFFERENT actions, each {{"action", "camera", "env"}}; "env" is one of ENVS
+  that the photo really has, or "". Use only actions whose needs the photo meets. Pick what was most likely happening
+  in that moment. Across the video, vary the first options' actions and cameras; "laugh" at most once.
+  Other shots: "animate": false.
+  MENU (id: what it does):
+  {motions.catalog()}
 - "note": advice to the customer, in simple Hebrew, at most 70 characters, ONLY when this photo will hurt the video and
   another photo would do better. Problems worth a note: the main face is hidden, turned away or very small; a large group
   (animation will distort faces); a screenshot, document or photo of a screen; a near-duplicate of another photo (say which
@@ -179,24 +173,14 @@ Ignore the animation limit: every shot gets "animate": true and a "prompt".
 
 
 def moments_note(beats: int = 1, clip_seconds: float = 5.0) -> str:
-    """The moments-mode instructions. beats=2 asks for an action and then a reaction, one after the other."""
+    """The moments-mode instructions. The action comes from the menu; with beats=2 the code plays the second
+    option after the first, so the two options should make sense one after the other."""
     shown = max(3.5, clip_seconds - 0.5)
-    action = ("- Two beats in sequence, never at the same time: an action, then a reaction to it, for example "
-              "\"looks out at the sea, then turns to her friend and rests her head on his shoulder\". The first beat fills the first "
-              "half of the clip, the second beat the second half (that example shows the pattern only: write each "
-              "photo's own beats from what is in it). Models handle one thing after another far better than two "
-              "things at once.\n"
-              if beats == 2 else
-              "- One big, explicit action per clip, with strong verbs: not \"smiles\" but \"turns to the camera with a wide "
-              "grin\"; not \"sits\" but \"stands up and walks toward the camera\". A different action for every "
-              "photo.\n")
+    pair = ("- Both options will play one after the other in the same clip: choose a pair that flows (for example "
+            "a glance at the view, then a smile to the camera).\n" if beats == 2 else "")
     return ("MODE: moments. Every photo becomes its own short living clip, and ordinary soft transitions join them, so "
-            "each moment breathes on its own. Ignore the animation limit: every shot gets \"animate\": true and a "
-            "\"prompt\" about THIS photo only (nothing about the next photo).\n"
-            + action +
-            "- Add a defined camera move (push in, orbit, crane up, pull back) and life around the people (wind in hair "
-            "and clothes, water, leaves, people in the background).\n"
-            "- Never use the words gentle, slow, slight, subtle or calm: they make the model hold still.\n"
+            "each moment breathes on its own. Ignore the animation limit: every shot gets \"animate\": true, "
+            "\"tags\" and two \"options\" from the menu.\n" + pair +
             f"- \"seconds\": 3.5 to {shown:.1f}. \"transition\": fade, a soft pause between moments.\n")
 
 
@@ -206,8 +190,8 @@ def _all_animated(board: Storyboard, continuous: bool = True) -> None:
         shot.animate = True
         if not shot.prompt.strip():
             if not continuous:
-                shot.prompt = "the people turn toward the camera, wind moves hair and clothes, the camera pushes in"
-            elif n == len(board.shots) - 1:
+                continue  # motions.settle gives it menu options and the prompt
+            if n == len(board.shots) - 1:
                 shot.prompt = "natural motion, the camera drifts in, ending on a still frame"
             else:
                 shot.prompt = "the scene moves and flows into the next moment, the camera pushes forward"
@@ -222,7 +206,7 @@ def _cap_animation(board: Storyboard, limit: int, longest: float = 4.5) -> None:
             kept += 1
             shot.seconds = min(max(shot.seconds, 3.5), longest)
         else:
-            shot.animate, shot.prompt = False, ""
+            shot.animate, shot.prompt, shot.options = False, "", []
 
 
 def _hybrid_order(shots: list, given: list[int], keep_order: bool) -> list:
@@ -301,8 +285,8 @@ def propose(photos: list[Path], meta: list[dict], fallback: Storyboard,
         raw["orientation"] = fallback.orientation  # the customer's choice, not Claude's
         raw["style"] = fallback.style
         if animate_max or continuous or moments:
-            report["animate_prompts"] = {str(x.get("photo")): x.get("prompt", "") for x in raw.get("shots", [])
-                                         if isinstance(x, dict) and x.get("animate")}
+            report["animate_prompts"] = {str(x.get("photo")): x.get("prompt") or x.get("options")
+                                         for x in raw.get("shots", []) if isinstance(x, dict) and x.get("animate")}
         board = parse_storyboard(json.dumps(raw, ensure_ascii=False), len(photos))
         board.shots = _hybrid_order(board.shots, [s.photo for s in fallback.shots], keep_order)
         if continuous:
@@ -310,8 +294,10 @@ def propose(photos: list[Path], meta: list[dict], fallback: Storyboard,
         elif moments:
             _all_animated(board, continuous=False)
             _cap_animation(board, len(board.shots), animate.moments_seconds() - 0.5)  # nearly the whole clip
+            motions.settle(board, animate.moments_beats())
         else:
             _cap_animation(board, animate_max)
+            motions.settle(board)
         report["why"] = {str(s.get("photo")): s.get("why", "") for s in raw.get("shots", []) if isinstance(s, dict)}
         report["used"] = True
         return board, report

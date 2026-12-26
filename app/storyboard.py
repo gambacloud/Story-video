@@ -32,6 +32,9 @@ class Shot:
     animate: bool = False           # bring this photo to life with an AI video model
     prompt: str = ""                # English motion prompt for that model
     note: str = ""                  # Hebrew advice to the customer about this photo, shown in the editor only
+    tags: dict = field(default_factory=dict)     # what Claude saw: people, hands, body, things (motions.py)
+    options: list = field(default_factory=list)  # two animation options from the menu, best first
+    choice: int = 0                              # which option the customer kept
 
 
 @dataclass
@@ -94,9 +97,13 @@ def parse_storyboard(raw: str, photo_count: int) -> Storyboard:
             motion=item.get("motion") if item.get("motion") in MOTIONS else "zoom_in",
             transition=item.get("transition") if item.get("transition") in TRANSITIONS else "fade",
             caption=str(item.get("caption", ""))[:MAX_CAPTION],
-            animate=item.get("animate") is True and bool(str(item.get("prompt", "")).strip()),
+            animate=item.get("animate") is True and bool(str(item.get("prompt", "")).strip() or item.get("options")),
             prompt=str(item.get("prompt", "")).strip()[:MAX_PROMPT],
             note=str(item.get("note", "") or "").strip()[:MAX_NOTE],
+            tags=item.get("tags") if isinstance(item.get("tags"), dict) else {},
+            options=[o for o in item.get("options") or [] if isinstance(o, dict)][:2]
+            if isinstance(item.get("options"), list) else [],
+            choice=1 if item.get("choice") == 1 else 0,
         ))
     for photo in range(photo_count):
         if photo not in seen:

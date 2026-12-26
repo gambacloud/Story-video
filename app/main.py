@@ -13,7 +13,7 @@ from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 
 from . import ai_storyboard, animate, photo_meta
-from . import auth, music as music_lib, quota, settings, styles
+from . import auth, motions, music as music_lib, quota, settings, styles
 from .render import render, render_continuous
 from .version import NOTE, VERSION
 from .storyboard import MOODS, default_storyboard, parse_storyboard
@@ -253,6 +253,15 @@ def rerender(jid: str, request: Request, storyboard: str = Form(...), animate_no
             ai_storyboard._cap_animation(board, len(board.shots), animate.moments_seconds() - 0.5)
         else:
             ai_storyboard._cap_animation(board, animate.max_clips())
+    # What reaches the video model is never the customer's free text: menu choices become prompts in code.
+    # Continuous mode keeps Claude's photo-to-photo prompts; only an admin may rewrite them.
+    if job["mode"] == "continuous":
+        if not auth.is_admin(getattr(request.state, "email", None)):
+            first = {sh["photo"]: sh.get("prompt", "") for sh in kept.get("shots", [])}
+            for shot in board.shots:
+                shot.prompt = first.get(shot.photo, shot.prompt)
+    else:
+        motions.settle(board, animate.moments_beats() if job["mode"] == "moments" else 1)
     threading.Thread(target=_run, args=(jid, board, None, with_clips), daemon=True).start()
     return {"id": jid}
 
@@ -327,6 +336,9 @@ def config(request: Request) -> dict:
     if info["animate"]:
         info["continuous_max"] = animate.continuous_max()
         info["moments_max"] = animate.moments_max()
+        # the animation menu's names, for the editor's two buttons (the page translates them like any text)
+        info["menu"] = {"actions": {k: [v[0], v[1]] for k, v in motions.ACTIONS.items()},
+                        "cameras": {k: [v[0], v[1]] for k, v in motions.CAMERAS.items()}}
         info["animate_max"] = animate.max_clips()
         info["clip_seconds"] = animate.CLIP_SECONDS
         info["moments_seconds"] = animate.moments_seconds()
