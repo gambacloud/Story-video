@@ -14,6 +14,7 @@ from typing import Callable
 from bidi.algorithm import get_display
 from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps
 
+from . import sparkle
 from .storyboard import Shot, Storyboard
 
 W, H = 720, 1280          # current canvas; set per job by set_canvas (renders run one at a time)
@@ -371,20 +372,31 @@ def render_continuous(photos: list[Path], out: Path, storyboard: Storyboard, mus
     # Video look and music go in ONE filter_complex: -vf next to a -filter_complex with -shortest makes
     # ffmpeg buffer the whole video (measured 530 MB against 190 MB).
     graph, maps = [], []
-    if final_grade:
-        graph.append(f"[0:v]{final_grade}[v]")
+    inputs = 1
+    if track:
+        cmd += ["-stream_loop", "-1", "-i", str(track)]
+        inputs += 1
+    shine = ""
+    if sparkle.enabled() and len(pieces) > 1:  # a burst of light over each seam (test setting)
+        seams = [clip_seconds + k * (clip_seconds - join) for k in range(len(pieces) - 1)]
+        progress("מוסיף ניצוצות במעברים")
+        cmd += ["-i", str(sparkle.track(seams, total, W, H, FPS, ffmpeg_exe(), work / "sparkle.mp4"))]
+        # Screen on brightness only, the film's own colour kept: in RGB (gbrp) this pass took 288 MB, not 160.
+        shine = (f";[{inputs}:v]format=yuv420p[sp];[base][sp]blend=c0_mode=screen:c1_mode=normal:"
+                 f"c2_mode=normal,format=yuv420p")  # normal = the first input, the film
+    if final_grade or shine:
+        graph.append(f"[0:v]{final_grade or 'null'}" + (",format=yuv420p[base]" + shine if shine else "") + "[v]")
         maps += ["-map", "[v]"]
     else:
         maps += ["-map", "0:v"]
     if track:
-        cmd += ["-stream_loop", "-1", "-i", str(track)]
         graph.append(f"[1:a]atrim=0:{total:.3f},asetpts=PTS-STARTPTS,afade=t=in:d=0.4,"
                      f"afade=t=out:st={max(total - 1.5, 0):.2f}:d=1.5[a]")
         maps += ["-map", "[a]", "-c:a", "aac", "-b:a", "128k", "-shortest"]
     if graph:
         cmd += ["-filter_complex", ";".join(graph)]
     cmd += maps
-    cmd += [*enc] if final_grade else ["-c:v", "copy"]
+    cmd += [*enc] if final_grade or shine else ["-c:v", "copy"]
     cmd += ["-movflags", "+faststart", str(out)]
     subprocess.run(cmd, check=True, timeout=600)
     return out

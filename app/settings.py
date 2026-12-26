@@ -24,6 +24,8 @@ CHOICES: dict[str, dict] = {
     "MOMENTS_CLIP_SECONDS": {"label": "'רגעים': שניות לקליף", "range": (4, 8), "default": "5"},
     "CONTINUOUS_MAX_PHOTOS": {"label": "מקסימום תמונות ב'רצף'", "range": (2, 10), "default": "6"},
     "CONTINUOUS_CLIP_SECONDS": {"label": "שניות לקליף ב'רצף'", "range": (2, 6), "default": "3"},
+    "CONTINUOUS_SPARKLE": {"label": "'רצף': ניצוצות במעברים", "values": ["off", "on"], "default": "off"},
+    "CONTINUOUS_JOIN": {"label": "'רצף': מעבר בתוך תנועה גדולה", "values": ["classic", "movement"], "default": "classic"},
 }
 
 # What Heroku set at boot, so "reset" can go back to it.

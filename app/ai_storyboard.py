@@ -166,10 +166,24 @@ Ignore the animation limit: every shot gets "animate": true and a "prompt".
   (in your final order), for example "the boy runs toward the camera and his jacket fills the frame, opening onto his
   grandmother laughing at the kitchen table". Carry the change with a confident camera move (push in, whip pan, pull
   back) or with something the two photos share (a person, a colour, a direction of movement).
-- The last shot has no next photo: its prompt is gentle motion of that photo itself, ending calmly.
+{join}- The last shot has no next photo: its prompt is gentle motion of that photo itself, ending calmly.
 - Keep people the same people; never add people, text or objects that aren't in either photo.
 - "seconds" and "transition" are ignored in this mode.
 """
+
+
+MOVEMENT_JOIN = """- Hide each change inside one big movement, the way an editor hides a cut: the person, or the camera, makes a
+  large, quick movement that is at its strongest exactly when the picture becomes the next photo, and the next photo
+  arrives while they are still moving; the movement settles into the next photo's pose. Kinds of movement: sitting up,
+  standing up, turning toward the camera, stepping toward the lens, a fast push in, a whip pan. Use any kind at most
+  twice in a video. Never hold still and then change.
+"""
+
+
+def continuous_note() -> str:
+    """CONTINUOUS_JOIN=movement (test setting) adds the rule seen in another bot's video: the change happens in the
+    middle of a big body or camera movement, so the eye follows the movement and misses the swap."""
+    return CONTINUOUS_NOTE.replace("{join}", MOVEMENT_JOIN if os.environ.get("CONTINUOUS_JOIN", "") == "movement" else "")
 
 
 def moments_note(beats: int = 1, clip_seconds: float = 5.0) -> str:
@@ -241,7 +255,7 @@ def propose(photos: list[Path], meta: list[dict], fallback: Storyboard,
             + ("Style: polaroid album. Every photo is a card with a white writing margin: you may caption up to half "
                "of the photos, at most 25 characters, like words written by hand on the back of a photo.\n"
                if fallback.style == "polaroid" and not continuous else "")
-            + (CONTINUOUS_NOTE if continuous else moments_note(animate.moments_beats(), animate.moments_seconds()) if moments else f"Photos you may animate: {animate_max}.\n")
+            + (continuous_note() if continuous else moments_note(animate.moments_beats(), animate.moments_seconds()) if moments else f"Photos you may animate: {animate_max}.\n")
             + "Photos follow in the suggested order. Each is introduced by its number, date taken and size.")}]
         for shot in fallback.shots:
             info = meta[shot.photo]
