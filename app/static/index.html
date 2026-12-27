@@ -378,6 +378,9 @@
 // Long messages are tried whole first, then split at ": ", ". ", ", " and " · " and the pieces tried.
 // The debug panel (admins, Hebrew) is left alone.
 const EN = {
+  "לתמונה אחת אין תאריך צילום, בדקו שהיא במקום הנכון": "One photo has no date taken, check that it's in the right place",
+  "ל־# תמונות אין תאריך צילום, בדקו שהן במקום הנכון": "# photos have no date taken, check that they're in the right place",
+  "אין תאריך צילום, בדקו את המיקום": "No date taken, check its place",
   "מתמונות לסרט": "Photos to Film", "מתמונות": "Photos to", "לסרט": "Film",
   "בוחרים תמונות, מקבלים סרטון קצר ומרגש": "Pick photos, get a short, moving film",
   "שלבים": "Steps", "תמונות": "Photos", "הסיפור": "The story", "סרטון": "Film",
@@ -563,6 +566,7 @@ let CONFIG = {};
 let items = [];       // {file, url} in the order the customer sees
 let sent = [];        // the photos as uploaded: storyboard.photo indexes into this
 let manualOrder = false;
+let undated = new Set();  // photo indexes the server found no date taken for
 let jobId = null;
 let board = null;     // the storyboard being edited
 let mode = "motion";
@@ -850,6 +854,7 @@ function done(job) {
   $("busy").hidden = true;
   $("status").textContent = "";
   board = job.storyboard;
+  undated = new Set(job.undated ?? []);
   const final = !!job.animated;
   $("s3title").firstChild.textContent = final ? "הסרטון מוכן" : "התסריט והתצוגה המקדימה";
   $("s3sub").textContent = final
@@ -880,6 +885,10 @@ function drawEditor() {
         ? "לחיצה על תמונה פותחת אותה לעריכה."
         : `לחיצה על תמונה פותחת אותה לעריכה. אפשר להנפיש עד ${animLimit()}.`)
     : "לחיצה על תמונה פותחת אותה לעריכה.";
+  if (undated.size && board.shots.length > 1)
+    $("shotsHint").textContent += undated.size === 1
+      ? " לתמונה אחת אין תאריך צילום, בדקו שהיא במקום הנכון."
+      : ` ל־${undated.size} תמונות אין תאריך צילום, בדקו שהן במקום הנכון.`;
   const list = $("shots");
   list.replaceChildren();
   board.shots.forEach((shot, i) => {
@@ -911,7 +920,9 @@ function drawEditor() {
     const chk = li.querySelector(".anim input");
     const prompt = li.querySelector("textarea");
     const [up, down] = li.querySelectorAll(".mv button");
-    const advice = [shot.note, ...(sent[shot.photo]?.warn ?? [])].filter(Boolean).join(" · ");
+    const advice = [shot.note, ...(sent[shot.photo]?.warn ?? []),
+                    undated.has(shot.photo) && board.shots.length > 1 ? "אין תאריך צילום, בדקו את המיקום" : ""]
+                   .filter(Boolean).join(" · ");
     const noteEl = li.querySelector(".note");
     noteEl.textContent = advice;
     noteEl.hidden = !advice;

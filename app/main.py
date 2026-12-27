@@ -198,7 +198,10 @@ async def create_job(photos: list[UploadFile] = File(...), title: str = Form("")
     jobs[jid] = {"status": "queued", "message": "ממתין בתור", "created": time.time(),
                  "storyboard": board.to_json(), "photos": saved,
                  "music": track or music_lib.path(track_id),  # an upload wins over a library track
-                 "mode": mode}
+                 "mode": mode,
+                 # Photos without a date taken (WhatsApp copies, screenshots, some edits): the date order can't
+                 # place them, so the page asks the customer to check where they landed. Indexes only, no names.
+                 "undated": [i for i, m in enumerate(meta) if not m.get("taken")] if order != "manual" else []}
     if DEBUG:  # read before the render deletes the uploads
         jobs[jid]["debug"] = {"mode": mode, "summary": photo_meta.summarize(meta), "photos": meta,
                               "storyboard": json.loads(board.to_json()),
